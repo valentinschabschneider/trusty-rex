@@ -53,6 +53,7 @@ def generate_diffs(
             key=pair[0].key,
             data=pair[0].data,
             meta=pair[0].meta,
+            schema_version=pair[0].schema_version,
             created_at=pair[0].created_at,
             diff_to_previous=pair[1] if pair[1] != {} else None,
             hash=DeepHash(pair[0].data)[pair[0].data],

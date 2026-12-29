@@ -3,8 +3,9 @@ from uuid import UUID
 from typing import Literal
 
 from fastapi import HTTPException, status
-from sqlmodel import Session, delete, func, select
+from sqlmodel import Session, col, delete, func, or_, select
 
+from app.api.routes.schemas import MigratedState
 from app.models import LogbookBase, RecordStateCreate
 
 from .models import Logbook, RecordState, RecordStateBase
@@ -117,6 +118,13 @@ def create_record_state(
     return record_state
 
 
+def keep_original(record_state: RecordState):
+    if record_state.original_data is None:
+        record_state.original_data = record_state.data
+        record_state.original_meta = record_state.meta
+        record_state.original_schema_version = record_state.schema_version
+
+
 def update_record_state(
     db: Session,
     logbook_key: str,
@@ -126,12 +134,86 @@ def update_record_state(
 ):
     record_state = get_record_state(db, logbook_key, record_key, record_state_id)
 
-    record_state = record_state.model_validate(updated_record_state)
+    keep_original(record_state)
+    record_state.sqlmodel_update(updated_record_state.model_dump(exclude_unset=True))
 
-    db.refresh(record_state)
+    db.add(record_state)
     db.commit()
+    db.refresh(record_state)
 
     return record_state
+
+
+def find_logbook_states(
+    db: Session,
+    logbook_key: str,
+    schema_version_below: int | None,
+    after: UUID | None,
+    limit: int,
+):
+    logbook = get_logbook(db, logbook_key)
+
+    statement = select(RecordState).where(RecordState.logbook_id == logbook.id)
+
+    if schema_version_below is not None:
+        # States without a version were stored before versions were used
+        statement = statement.where(
+            or_(
+                col(RecordState.schema_version).is_(None),
+                col(RecordState.schema_version) < schema_version_below,
+            )
+        )
+
+    if after is not None:
+        statement = statement.where(RecordState.id > after)
+
+    return db.exec(statement.order_by(RecordState.id).limit(limit)).all()
+
+
+def migrate_states(
+    db: Session,
+    logbook_key: str,
+    schema_version: int,
+    migrated_states: list[MigratedState],
+):
+    # The engine runs in autocommit mode, but a batch has to be saved completely
+    # or not at all, so this session needs a real transaction.
+    db.connection(
+        execution_options={
+            "isolation_level": db.get_bind().dialect.default_isolation_level
+        }
+    )
+
+    logbook = get_logbook(db, logbook_key)
+
+    statement = (
+        select(RecordState)
+        .where(RecordState.logbook_id == logbook.id)
+        .where(col(RecordState.id).in_([state.id for state in migrated_states]))
+    )
+    record_states = {state.id: state for state in db.exec(statement).all()}
+
+    missing = [str(s.id) for s in migrated_states if s.id not in record_states]
+
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Record states not found: {', '.join(missing)}",
+        )
+
+    for migrated_state in migrated_states:
+        record_state = record_states[migrated_state.id]
+
+        keep_original(record_state)
+        record_state.data = migrated_state.data
+        if migrated_state.meta is not None:
+            record_state.meta = migrated_state.meta
+        record_state.schema_version = schema_version
+        db.add(record_state)
+
+    db.commit()
+
+    return len(migrated_states)
 
 
 def delete_record_state(

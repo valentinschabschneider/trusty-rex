@@ -1,0 +1,87 @@
+import type { LogbookApi } from './apis/index{{importFileExtension}}';
+import type { LogbookState } from './models/index{{importFileExtension}}';
+
+export interface MigrateLogbookOptions {
+    /**
+     * Schema version of the migrated data. Only states with a lower schema
+     * version, or without one, are migrated.
+     */
+    to: number;
+    /**
+     * Returns the data of a state in the new schema. The state contains the
+     * schema version it is stored with, which is null if it was never set.
+     */
+    migrate: (data: any, state: LogbookState) => object | Promise<object>;
+    /**
+     * States that are read and saved per request, at most 1000. Defaults to 100.
+     */
+    batchSize?: number;
+    /**
+     * Calls migrate for every state without saving anything.
+     */
+    dryRun?: boolean;
+}
+
+/**
+ * Migrates all states of a logbook to a new schema and returns how many were
+ * migrated. If it fails, the batches before the failed one stay saved, and
+ * running it again continues with the states that are left.
+ */
+export async function migrateLogbook(
+    api: LogbookApi,
+    logbookKey: string,
+    { to, migrate, batchSize = 100, dryRun = false }: MigrateLogbookOptions
+): Promise<number> {
+    let migrated = 0;
+    let migratedInPass: number;
+
+    // States can still be saved with the old schema while this is running, so
+    // it goes through the logbook until there is nothing left to migrate.
+    do {
+        migratedInPass = 0;
+        let after: string | undefined;
+
+        while (true) {
+            const states = await api.getLogbookStatesV1LogbookLogbookKeyStateGet({
+                logbookKey,
+                schemaVersionBelow: to,
+                after,
+                limit: batchSize,
+            });
+
+            if (states.length === 0) {
+                break;
+            }
+
+            const migratedStates: { id: string; data: object }[] = [];
+
+            for (const state of states) {
+                try {
+                    migratedStates.push({
+                        id: state.id,
+                        data: await migrate(state.data, state),
+                    });
+                } catch (error) {
+                    const message = error instanceof Error ? error.message : error;
+                    throw new Error(
+                        `Migrating state ${state.id} of record "${state.key}" failed: ${message}`
+                    );
+                }
+            }
+
+            if (!dryRun) {
+                await api.migrateLogbookStatesV1LogbookLogbookKeyStatePatch({
+                    logbookKey,
+                    migrateStates: { schemaVersion: to, states: migratedStates },
+                });
+            }
+
+            migratedInPass += states.length;
+            after = states[states.length - 1].id;
+        }
+
+        migrated += migratedInPass;
+    } while (migratedInPass > 0 && !dryRun);
+
+    return migrated;
+}
