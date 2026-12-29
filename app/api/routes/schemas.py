@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class DiffDict(BaseModel):
@@ -23,6 +23,7 @@ class RecordStateDiff(BaseModel):
     key: str
     data: dict | list
     meta: dict
+    schema_version: int | None
     created_at: datetime
     diff_to_previous: DiffDict | None
     hash: str
@@ -39,3 +40,42 @@ class RecordStateDiff(BaseModel):
 
 class PreviewDiff(BaseModel):
     data: dict | list
+
+
+class OriginalRecordState(BaseModel):
+    data: dict | list
+    meta: dict
+    schema_version: int | None
+
+
+class LogbookState(BaseModel):
+    id: uuid.UUID
+    key: str
+    data: dict | list
+    meta: dict
+    schema_version: int | None
+    created_at: datetime
+    original: OriginalRecordState | None = None
+
+
+class MigratedState(BaseModel):
+    id: uuid.UUID
+    data: dict | list
+    meta: dict | None = Field(default=None, description="Left unchanged if omitted")
+
+
+class MigrateStates(BaseModel):
+    schema_version: int = Field(
+        ge=0, le=2**31 - 1, description="Schema version of the migrated data"
+    )
+    states: list[MigratedState] = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def _unique_ids(self):
+        if len({state.id for state in self.states}) != len(self.states):
+            raise ValueError("Every state can only be contained once")
+        return self
+
+
+class MigrateStatesResult(BaseModel):
+    updated: int

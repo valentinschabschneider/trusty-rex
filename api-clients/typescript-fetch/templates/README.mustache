@@ -13,3 +13,19 @@ const apiConfig = new Configuration({
 
 const apiClient = new LogbookApi(apiConfig);
 ```
+
+### Migrating stored states to a new schema
+
+```typescript
+import { migrateLogbook } from '@valentin.schabschneider/trusty-rex-typescript-fetch-client';
+
+await migrateLogbook(apiClient, 'car', {
+	to: 2,
+	migrate: ({ name, ...rest }) => {
+		const [first, last] = name.split(' ');
+		return { ...rest, first, last };
+	}
+});
+```
+
+Set `dryRun: true` to run `migrate` on every state without saving anything.

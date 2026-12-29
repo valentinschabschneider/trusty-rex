@@ -1,14 +1,23 @@
 from uuid import UUID
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app import crud
 from app.api.deps import AuthDep, DBSessionDep
 from app.models import LogbookBase, RecordState, RecordStateBase, RecordStateCreate
 from app.utils import DiffNotation, generate_diff, generate_diff_any, generate_diffs
 
-from .schemas import DiffDict, PreviewDiff, RecordStateAmount, RecordStateDiff
+from .schemas import (
+    DiffDict,
+    LogbookState,
+    MigrateStates,
+    MigrateStatesResult,
+    OriginalRecordState,
+    PreviewDiff,
+    RecordStateAmount,
+    RecordStateDiff,
+)
 
 router = APIRouter(tags=["logbook"])
 
@@ -36,6 +45,69 @@ def delete_logbook(
     crud.delete_logbook(db, logbook_key)
 
     return Response(status_code=status.HTTP_200_OK)
+
+
+@router.get(
+    "/logbook/{logbook_key}/state",
+    response_model=list[LogbookState],
+    dependencies=[AuthDep],
+)
+def get_logbook_states(
+    logbook_key: str,
+    db: DBSessionDep,
+    schema_version_below: Annotated[
+        int | None,
+        Query(
+            ge=0,
+            le=2**31 - 1,
+            description="Only states with a lower schema version, or without one",
+        ),
+    ] = None,
+    after: Annotated[
+        UUID | None, Query(description="Id of the last state of the previous page")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    include_original: Annotated[
+        bool,
+        Query(description="Add what was stored before a state was first changed"),
+    ] = False,
+):
+    """States of all records in a logbook, ordered by id."""
+    return [
+        LogbookState(
+            **state.model_dump(),
+            original=(
+                OriginalRecordState(
+                    data=state.original_data,
+                    meta=state.original_meta,
+                    schema_version=state.original_schema_version,
+                )
+                if include_original and state.original_data is not None
+                else None
+            ),
+        )
+        for state in crud.find_logbook_states(
+            db, logbook_key, schema_version_below, after, limit
+        )
+    ]
+
+
+@router.patch(
+    "/logbook/{logbook_key}/state",
+    response_model=MigrateStatesResult,
+    dependencies=[AuthDep],
+)
+def migrate_logbook_states(
+    logbook_key: str,
+    migration: MigrateStates,
+    db: DBSessionDep,
+):
+    """Replaces the data of many states at once. Saves all of them or none."""
+    return MigrateStatesResult(
+        updated=crud.migrate_states(
+            db, logbook_key, migration.schema_version, migration.states
+        )
+    )
 
 
 @router.get(

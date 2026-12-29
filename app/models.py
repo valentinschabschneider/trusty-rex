@@ -15,6 +15,7 @@ class Logbook(LogbookBase, table=True):
 class RecordStateBase(SQLModel):
     data: dict | list = Field(sa_type=JSON)
     meta: dict = Field(default={}, sa_type=JSON)
+    schema_version: int | None = Field(default=None, ge=0, le=2**31 - 1)
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -36,6 +37,16 @@ class RecordState(RecordStateBase, table=True):
         ),
         default_factory=datetime.now,
     )
+
+    # What was stored before the state was first changed. Only set once the state
+    # has been changed, and only returned when explicitly asked for.
+    original_data: dict | list | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True)), exclude=True
+    )
+    original_meta: dict | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True)), exclude=True
+    )
+    original_schema_version: int | None = Field(default=None, exclude=True)
 
     __table_args__ = (
         UniqueConstraint("logbook_id", "key", "created_at", name="uq_record_state"),
