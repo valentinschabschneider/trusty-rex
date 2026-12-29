@@ -27,8 +27,6 @@ def test_created_at_is_set_by_the_server(logbook):
     state = logbook.save({"a": 1}, created_at="2001-01-01T00:00:00Z")
 
     created_at = datetime.fromisoformat(state["created_at"])
-    if created_at.tzinfo is None:  # SQLite does not store the time zone
-        created_at = created_at.replace(tzinfo=timezone.utc)
     assert abs(datetime.now(timezone.utc) - created_at) < timedelta(minutes=1)
 
 

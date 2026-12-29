@@ -2,7 +2,34 @@ import uuid
 from datetime import datetime, timezone
 
 from pydantic import ConfigDict
+from sqlalchemy import TypeDecorator
 from sqlmodel import Column, DateTime, JSON, Field, SQLModel, UniqueConstraint
+
+
+def utc_now() -> datetime:
+    return datetime.now(tz=timezone.utc)
+
+
+class UtcDateTime(TypeDecorator):
+    """
+    SQLite does not store the time zone. Everything is saved in UTC, so a value
+    that comes back without a time zone is in UTC.
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value: datetime | None, dialect):
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
 
 
 class LogbookBase(SQLModel):
@@ -30,8 +57,8 @@ class ApiKey(SQLModel, table=True):
     logbooks: list[str] = Field(sa_type=JSON)
     read_only: bool
     created_at: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), nullable=False),
-        default_factory=lambda: datetime.now(tz=timezone.utc),
+        sa_column=Column(UtcDateTime(), nullable=False),
+        default_factory=utc_now,
     )
 
 
@@ -42,8 +69,8 @@ class Change(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     created_at: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), nullable=False),
-        default_factory=lambda: datetime.now(tz=timezone.utc),
+        sa_column=Column(UtcDateTime(), nullable=False),
+        default_factory=utc_now,
     )
     actor: str = Field(max_length=100)
     action: str = Field(max_length=50)
@@ -72,11 +99,8 @@ class RecordState(RecordStateBase, table=True):
     key: str = Field(max_length=255)
     logbook_id: uuid.UUID = Field(foreign_key="logbook.id")
     created_at: datetime = Field(
-        sa_column=Column(
-            DateTime(timezone=True),
-            nullable=False
-        ),
-        default_factory=datetime.now,
+        sa_column=Column(UtcDateTime(), nullable=False),
+        default_factory=utc_now,
     )
 
     # What was stored before the state was first changed. Only set once the state

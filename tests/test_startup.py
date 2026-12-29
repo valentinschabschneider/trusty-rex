@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -99,7 +100,9 @@ def test_database_of_the_previous_version_is_upgraded(run_python):
     assert state["data"] == {"a": 1}
     assert state["meta"] == {"user": "bob"}
     assert state["schema_version"] is None
-    assert state["created_at"].startswith("2025-02-01T12:00:00")
+    assert datetime.fromisoformat(state["created_at"]) == datetime(
+        2025, 2, 1, 12, tzinfo=timezone.utc
+    )
 
 
 def test_migrations_match_the_models(run_python):
