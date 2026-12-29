@@ -1,0 +1,39 @@
+{
+  "name": "@valentin.schabschneider/trusty-rex",
+  "version": "0.0.0",
+  "description": "Save data to Trusty Rex and forget about it",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valentinschabschneider/trusty-rex.git",
+    "directory": "packages/typescript"
+  },
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node -e \"fs.writeFileSync('dist/esm/package.json', '{\\\"type\\\":\\\"module\\\"}')\"",
+    "prepack": "npm run build",
+    "test": "npm run build && tsc -p test && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@valentin.schabschneider/trusty-rex-typescript-fetch-client": "^0.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -6,6 +6,19 @@
 
 Docker image can be found on [Docker Hub](https://hub.docker.com/r/valentinschabschneider/trusty-rex).
 
+## Using it from TypeScript
+
+```typescript
+import { TrustyRex } from '@valentin.schabschneider/trusty-rex';
+
+const trustyRex = new TrustyRex({ url: 'http://localhost:8000', apiKey: 'changethis' });
+const cars = trustyRex.logbook<Car>('car');
+
+cars.send('42', car);
+```
+
+The [package](packages/typescript/README.md) also reads the history, compares states and migrates them. It is built on a [generated client](https://www.npmjs.com/package/@valentin.schabschneider/trusty-rex-typescript-fetch-client), which can be used on its own.
+
 ## Migrating stored states to a new schema
 
 When the schema of your data changes, old states can be converted so that comparisons with new ones stay useful:
@@ -25,7 +38,7 @@ Migrate before saving states with the new schema. Otherwise `prevent_no_changes`
 
 The `id` and `created_at` of a state stay the same. What was stored before a state was first changed is kept, and `include_original=true` adds it to the list of states.
 
-The TypeScript client does steps 2 and 3 with `migrateLogbook`.
+In TypeScript, `migrate` of the package does steps 2 and 3, or `migrateLogbook` if you use the generated client on its own.
 
 ## Deleting personal data
 
@@ -76,6 +89,12 @@ TEST_POSTGRES_URL=postgresql://user:password@localhost:5432/postgres uv run pyte
 ```
 
 The `migrateLogbook` helper of the TypeScript client is tested with `node --test tests/migrateLogbook.test.mjs`.
+
+The TypeScript package is tested against a server that the tests start themselves:
+
+```bash
+cd packages/typescript && npm ci && npm test
+```
 
 ### Migrations
 
