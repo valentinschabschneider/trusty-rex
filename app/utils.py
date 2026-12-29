@@ -65,38 +65,15 @@ def deep_diff_to_dict(diff: DeepDiff, notation: DiffNotation = DiffNotation.pyth
     # diff.to_dict() has some weird types
     diff_dict = json.loads(diff.to_json())
 
-    if "values_changed" in diff_dict:
-        diff_dict["values_changed"] = list(diff_dict["values_changed"].keys())
-
-    if "type_changes" in diff_dict:
-        diff_dict["type_changes"] = list(diff_dict["type_changes"].keys())
-
-    # Note: iterable_item_added, iterable_item_removed, dictionary_item_added,
-    # dictionary_item_removed, set_item_added, and set_item_removed are already
-    # lists in the JSON output, not dicts. So we don't need to call .keys() on them
-    # like we do for values_changed and type_changes
+    # Depending on the change type, DeepDiff reports either a list of paths or a
+    # dict keyed by path. The API only exposes the paths.
+    diff_dict = {change_type: list(paths) for change_type, paths in diff_dict.items()}
 
     if notation == DiffNotation.dot:
-        if "values_changed" in diff_dict:
-            diff_dict["values_changed"] = convert_list_keys(diff_dict["values_changed"])
-        if "type_changes" in diff_dict:
-            diff_dict["type_changes"] = convert_list_keys(diff_dict["type_changes"])
-        if "iterable_item_added" in diff_dict:
-            diff_dict["iterable_item_added"] = convert_list_keys(
-                diff_dict["iterable_item_added"]
-            )
-        if "iterable_item_removed" in diff_dict:
-            diff_dict["iterable_item_removed"] = convert_list_keys(
-                diff_dict["iterable_item_removed"]
-            )
-        if "dictionary_item_added" in diff_dict:
-            diff_dict["dictionary_item_added"] = convert_list_keys(
-                diff_dict["dictionary_item_added"]
-            )
-        if "dictionary_item_removed" in diff_dict:
-            diff_dict["dictionary_item_removed"] = convert_list_keys(
-                diff_dict["dictionary_item_removed"]
-            )
+        diff_dict = {
+            change_type: convert_list_keys(paths)
+            for change_type, paths in diff_dict.items()
+        }
 
     return diff_dict
 
