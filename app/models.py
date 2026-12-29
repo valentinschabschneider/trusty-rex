@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from pydantic import ConfigDict
 from sqlmodel import Column, DateTime, JSON, Field, SQLModel, UniqueConstraint
@@ -17,6 +17,41 @@ class LogbookBase(SQLModel):
 
 class Logbook(LogbookBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+
+
+class ApiKey(SQLModel, table=True):
+    """A key for one project. The main key from the settings is not stored."""
+
+    __tablename__: str = "api_key"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    name: str = Field(max_length=100, unique=True, index=True)
+    key_hash: str = Field(max_length=64, unique=True, index=True)
+    logbooks: list[str] = Field(sa_type=JSON)
+    read_only: bool
+    created_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+        default_factory=lambda: datetime.now(tz=timezone.utc),
+    )
+
+
+class Change(SQLModel, table=True):
+    """Who changed or deleted what. Never contains the data itself."""
+
+    __tablename__: str = "change_log"
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+        default_factory=lambda: datetime.now(tz=timezone.utc),
+    )
+    actor: str = Field(max_length=100)
+    action: str = Field(max_length=50)
+    logbook_key: str | None = Field(default=None, max_length=255, index=True)
+    record_key: str | None = Field(default=None, max_length=255)
+    record_state_id: uuid.UUID | None = Field(default=None)
+    details: dict = Field(default={}, sa_type=JSON)
+
 
 class RecordStateBase(SQLModel):
     data: dict | list = Field(sa_type=JSON)

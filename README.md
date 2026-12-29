@@ -37,6 +37,26 @@ Old versions count as stored data too, so keep these in mind if you store person
 
 Do not use personal data as a record key, because keys are part of the URL and end up in access logs. Database backups need their own expiry.
 
+## API keys
+
+The `API_KEY` setting is the main key, which can do everything. Give each project its own key instead, limited to its logbooks:
+
+```bash
+curl -X POST http://localhost:8000/v1/api-key \
+  -H "x-api-key: $API_KEY" -H "content-type: application/json" \
+  -d '{ "name": "garage", "logbooks": ["car", "wheel"], "read_only": false }'
+```
+
+The response contains the key. It is only shown once, because only a hash of it is stored. `GET /v1/api-key` lists the keys, and `DELETE /v1/api-key/{name}` revokes one immediately.
+
+Only the main key can manage API keys, create or delete logbooks, set their retention, and read the change log.
+
+## Change log
+
+`GET /v1/change-log` lists who changed or deleted what, newest first, and can be limited with `logbook_key`. The `actor` is the name of the API key, `main` for the main key, or `system` for expiry and default logbooks.
+
+Newly saved states are not listed. The log contains keys and ids but never the stored data, and it stays when a logbook is deleted. The API has no way to change it, but someone with access to the database can.
+
 ## Development
 
 ```bash

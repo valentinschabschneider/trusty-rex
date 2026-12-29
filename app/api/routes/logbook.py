@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app import crud
-from app.api.deps import AuthDep, DBSessionDep
+from app.api.deps import CallerDep, DBSessionDep, MainCallerDep, ReadAccess, WriterDep
 from app.models import LogbookBase, RecordState, RecordStateBase, RecordStateCreate
 from app.utils import (
     DiffNotation,
@@ -30,39 +30,48 @@ from .schemas import (
 router = APIRouter(tags=["logbook"])
 
 
-@router.post("/logbook", response_model=LogbookBase, dependencies=[AuthDep])
+@router.post("/logbook", response_model=LogbookBase)
 def create_logbook(
     logbook: LogbookBase,
     db: DBSessionDep,
+    caller: MainCallerDep,
 ):
-    return crud.create_logbook(db, logbook)
+    return crud.create_logbook(db, logbook, caller.name)
 
 
-@router.get("/logbook", response_model=list[LogbookBase], dependencies=[AuthDep])
+@router.get("/logbook", response_model=list[LogbookBase])
 def get_logbooks(
     db: DBSessionDep,
+    caller: CallerDep,
 ):
-    return crud.find_all_logbooks(db)
+    """The logbooks that the api key can use."""
+    return [
+        logbook
+        for logbook in crud.find_all_logbooks(db)
+        if caller.can_use(logbook.key)
+    ]
 
 
-@router.patch(
-    "/logbook/{logbook_key}", response_model=LogbookBase, dependencies=[AuthDep]
-)
+@router.patch("/logbook/{logbook_key}", response_model=LogbookBase)
 def update_logbook(
     logbook_key: str,
     updated_logbook: UpdateLogbook,
     db: DBSessionDep,
+    caller: MainCallerDep,
 ):
     """Sets after how many days states are deleted, including the latest ones."""
-    return crud.set_retention(db, logbook_key, updated_logbook.retention_days)
+    return crud.set_retention(
+        db, logbook_key, updated_logbook.retention_days, caller.name
+    )
 
 
-@router.delete("/logbook/{logbook_key}", dependencies=[AuthDep])
+@router.delete("/logbook/{logbook_key}")
 def delete_logbook(
     logbook_key: str,
     db: DBSessionDep,
+    caller: MainCallerDep,
 ):
-    crud.delete_logbook(db, logbook_key)
+    crud.delete_logbook(db, logbook_key, caller.name)
 
     return Response(status_code=status.HTTP_200_OK)
 
@@ -70,7 +79,7 @@ def delete_logbook(
 @router.get(
     "/logbook/{logbook_key}/state",
     response_model=list[LogbookState],
-    dependencies=[AuthDep],
+    dependencies=[ReadAccess],
 )
 def get_logbook_states(
     logbook_key: str,
@@ -115,17 +124,21 @@ def get_logbook_states(
 @router.patch(
     "/logbook/{logbook_key}/state",
     response_model=MigrateStatesResult,
-    dependencies=[AuthDep],
 )
 def migrate_logbook_states(
     logbook_key: str,
     migration: MigrateStates,
     db: DBSessionDep,
+    caller: WriterDep,
 ):
     """Replaces the data of many states at once. Saves all of them or none."""
     return MigrateStatesResult(
         updated=crud.migrate_states(
-            db, logbook_key, migration.schema_version, migration.states
+            db,
+            logbook_key,
+            migration.schema_version,
+            migration.states,
+            caller.name,
         )
     )
 
@@ -133,36 +146,38 @@ def migrate_logbook_states(
 @router.delete(
     "/logbook/{logbook_key}/original",
     response_model=DiscardOriginalsResult,
-    dependencies=[AuthDep],
 )
 def discard_logbook_originals(
     logbook_key: str,
     db: DBSessionDep,
+    caller: WriterDep,
 ):
     """Deletes what was stored before states were changed, for a whole logbook."""
-    return DiscardOriginalsResult(discarded=crud.discard_originals(db, logbook_key))
+    return DiscardOriginalsResult(
+        discarded=crud.discard_originals(db, logbook_key, caller.name)
+    )
 
 
 @router.delete(
     "/logbook/{logbook_key}/record/{record_key}/original",
     response_model=DiscardOriginalsResult,
-    dependencies=[AuthDep],
 )
 def discard_record_originals(
     logbook_key: str,
     record_key: str,
     db: DBSessionDep,
+    caller: WriterDep,
 ):
     """Deletes what was stored before states were changed, for one record."""
     return DiscardOriginalsResult(
-        discarded=crud.discard_originals(db, logbook_key, record_key)
+        discarded=crud.discard_originals(db, logbook_key, caller.name, record_key)
     )
 
 
 @router.get(
     "/logbook/{logbook_key}/record",
     response_model=list[RecordStateAmount],
-    dependencies=[AuthDep],
+    dependencies=[ReadAccess],
 )
 def get_records(
     logbook_key: str,
@@ -173,14 +188,14 @@ def get_records(
 
 @router.delete(
     "/logbook/{logbook_key}/record/{record_key}",
-    dependencies=[AuthDep],
 )
 def delete_record(
     logbook_key: str,
     record_key: str,
     db: DBSessionDep,
+    caller: WriterDep,
 ):
-    crud.delete_record(db, logbook_key, record_key)
+    crud.delete_record(db, logbook_key, record_key, caller.name)
 
     return Response(status_code=status.HTTP_200_OK)
 
@@ -188,13 +203,13 @@ def delete_record(
 @router.post(
     "/logbook/{logbook_key}/record/{record_key}/state",
     response_model=RecordState,
-    dependencies=[AuthDep],
 )
 def create_record_state(
     logbook_key: str,
     record_key: str,
     new_record_state: RecordStateCreate,
     db: DBSessionDep,
+    caller: WriterDep,
     prevent_no_changes: bool = False,
 ):
     if prevent_no_changes:
@@ -218,7 +233,7 @@ def create_record_state(
 @router.get(
     "/logbook/{logbook_key}/record/{record_key}/state",
     response_model=list[RecordStateDiff],
-    dependencies=[AuthDep],
+    dependencies=[ReadAccess],
 )
 def get_record_states(
     logbook_key: str,
@@ -234,7 +249,7 @@ def get_record_states(
 @router.get(
     "/logbook/{logbook_key}/record/{record_key}/state/{record_state_id}",
     response_model=RecordState,
-    dependencies=[AuthDep],
+    dependencies=[ReadAccess],
 )
 def get_record_state(
     logbook_key: str,
@@ -250,7 +265,6 @@ def get_record_state(
 @router.put(
     "/logbook/{logbook_key}/record/{record_key}/state/{record_state_id}",
     response_model=RecordState,
-    dependencies=[AuthDep],
 )
 def update_record_state(
     logbook_key: str,
@@ -258,23 +272,31 @@ def update_record_state(
     record_state_id: UUID,
     updated_record_state: RecordStateBase,
     db: DBSessionDep,
+    caller: WriterDep,
 ):
     return crud.update_record_state(
-        db, logbook_key, record_key, record_state_id, updated_record_state
+        db,
+        logbook_key,
+        record_key,
+        record_state_id,
+        updated_record_state,
+        caller.name,
     )
 
 
 @router.delete(
     "/logbook/{logbook_key}/record/{record_key}/state/{record_state_id}",
-    dependencies=[AuthDep],
 )
 def delete_record_state(
     logbook_key: str,
     record_key: str,
     record_state_id: UUID,
     db: DBSessionDep,
+    caller: WriterDep,
 ):
-    crud.delete_record_state(db, logbook_key, record_key, record_state_id)
+    crud.delete_record_state(
+        db, logbook_key, record_key, record_state_id, caller.name
+    )
 
     return Response(status_code=status.HTTP_200_OK)
 
@@ -282,7 +304,7 @@ def delete_record_state(
 @router.get(
     "/logbook/{logbook_key}/record/{record_key}/state/{record_state_id}/compare",
     response_model=DiffDict,
-    dependencies=[AuthDep],
+    dependencies=[ReadAccess],
 )
 def get_record_state_compare(
     logbook_key: str,
@@ -304,7 +326,7 @@ def get_record_state_compare(
 @router.post(
     "/logbook/{logbook_key}/record/{record_key}/state/preview-diff",
     response_model=DiffDict,
-    dependencies=[AuthDep],
+    dependencies=[ReadAccess],
 )
 def preview_diff(
     logbook_key: str,

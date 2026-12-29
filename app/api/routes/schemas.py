@@ -1,7 +1,15 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 
 class DiffDict(BaseModel):
@@ -92,3 +100,45 @@ class MigrateStates(BaseModel):
 
 class MigrateStatesResult(BaseModel):
     updated: int
+
+
+class ApiKeyCreate(BaseModel):
+    name: str = Field(
+        min_length=1,
+        max_length=100,
+        pattern=r"^[A-Za-z0-9_.-]+$",
+        description="Shown in the change log, for example the name of the project",
+    )
+    logbooks: list[Annotated[str, StringConstraints(max_length=255)]] = Field(
+        min_length=1, description="The only logbooks that the key can use"
+    )
+    read_only: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _not_reserved(cls, name: str):
+        if name.lower() in ("main", "system"):
+            raise ValueError("This name is reserved")
+        return name
+
+
+class ApiKeyInfo(BaseModel):
+    name: str
+    logbooks: list[str]
+    read_only: bool
+    created_at: datetime
+
+
+class CreatedApiKey(ApiKeyInfo):
+    key: str = Field(description="Only returned once, it cannot be read again")
+
+
+class ChangeInfo(BaseModel):
+    id: int
+    created_at: datetime
+    actor: str = Field(description="Name of the api key, 'main' or 'system'")
+    action: str
+    logbook_key: str | None
+    record_key: str | None
+    record_state_id: uuid.UUID | None
+    details: dict

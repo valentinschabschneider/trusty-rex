@@ -12,7 +12,7 @@ from tenacity import after_log, before_log, retry, stop_after_attempt, wait_fixe
 from app.core.config import settings
 from app.core.db import engine
 from app.retention import delete_expired_states_regularly
-from app.crud import create_logbook, find_logbook
+from app.crud import SYSTEM_ACTOR, create_logbook, find_logbook
 from app.models import LogbookBase
 
 logging.basicConfig(level=logging.INFO)
@@ -93,4 +93,4 @@ def create_logbooks(db: Session):
     for key in settings.DEFAULT_LOGBOOKS:
         if find_logbook(db, key) is None:
             logger.info(f"Creating default logbook with key: {key}")
-            create_logbook(db, LogbookBase(key=key))
+            create_logbook(db, LogbookBase(key=key), SYSTEM_ACTOR)
