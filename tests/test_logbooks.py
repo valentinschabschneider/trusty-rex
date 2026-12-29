@@ -11,8 +11,8 @@ def test_create_and_list(client):
     response = client.post("/v1/logbook", json={"key": key})
 
     assert response.status_code == 200
-    assert response.json() == {"key": key}
-    assert {"key": key} in client.get("/v1/logbook").json()
+    assert response.json() == {"key": key, "retention_days": None}
+    assert {"key": key, "retention_days": None} in client.get("/v1/logbook").json()
 
 
 def test_duplicate_is_rejected(client, logbook):
@@ -43,6 +43,9 @@ def test_delete_with_records(client, new_logbook):
     ("method", "path", "body"),
     [
         ("DELETE", "", None),
+        ("PATCH", "", {"retention_days": 1}),
+        ("DELETE", "/original", None),
+        ("DELETE", "/record/r1/original", None),
         ("GET", "/state", None),
         ("PATCH", "/state", {"schema_version": 1, "states": [{"id": STATE_ID, "data": {}}]}),
         ("GET", "/record", None),

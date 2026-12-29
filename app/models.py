@@ -7,6 +7,12 @@ from sqlmodel import Column, DateTime, JSON, Field, SQLModel, UniqueConstraint
 
 class LogbookBase(SQLModel):
     key: str = Field(max_length=255, unique=True, index=True)
+    retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=36500,
+        description="States older than this are deleted. Kept forever if not set.",
+    )
 
 
 class Logbook(LogbookBase, table=True):

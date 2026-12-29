@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import subprocess
@@ -10,6 +11,7 @@ from tenacity import after_log, before_log, retry, stop_after_attempt, wait_fixe
 
 from app.core.config import settings
 from app.core.db import engine
+from app.retention import delete_expired_states_regularly
 from app.crud import create_logbook, find_logbook
 from app.models import LogbookBase
 
@@ -29,7 +31,11 @@ async def lifespan(app: FastAPI):
 
         create_logbooks(db)
 
+        retention = asyncio.create_task(delete_expired_states_regularly())
+
         yield
+
+        retention.cancel()
 
 
 @retry(
