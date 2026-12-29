@@ -13,6 +13,19 @@ class DiffDict(BaseModel):
     type_changes: list = []
 
 
+class UpdateLogbook(BaseModel):
+    # Required, so that an empty request does not turn the retention off
+    retention_days: int | None = Field(
+        ge=1,
+        le=36500,
+        description="States older than this are deleted. Null keeps them forever.",
+    )
+
+
+class DiscardOriginalsResult(BaseModel):
+    discarded: int
+
+
 class RecordStateAmount(BaseModel):
     key: str
     amount_of_states: int

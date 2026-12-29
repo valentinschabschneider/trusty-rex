@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from typing import Literal
 
 from fastapi import HTTPException, status
-from sqlmodel import Session, col, delete, func, or_, select
+from sqlmodel import Session, col, delete, func, or_, select, update
 
 from app.api.routes.schemas import MigratedState
 from app.models import LogbookBase, RecordStateCreate
@@ -53,6 +53,38 @@ def delete_logbook(db: Session, key: str):
     db.delete(logbook)
 
     db.commit()
+
+
+def set_retention(db: Session, key: str, retention_days: int | None):
+    logbook = get_logbook(db, key)
+    logbook.retention_days = retention_days
+
+    db.add(logbook)
+    db.commit()
+    db.refresh(logbook)
+
+    return logbook
+
+
+def delete_expired_states(db: Session):
+    """Deletes all states that are older than the retention of their logbook."""
+    now = datetime.now(tz=timezone.utc)
+    deleted = 0
+
+    statement = select(Logbook.id, Logbook.retention_days).where(
+        col(Logbook.retention_days).is_not(None)
+    )
+
+    for logbook_id, retention_days in db.exec(statement).all():
+        deleted += db.exec(
+            delete(RecordState)
+            .where(RecordState.logbook_id == logbook_id)
+            .where(RecordState.created_at < now - timedelta(days=retention_days))
+        ).rowcount
+
+    db.commit()
+
+    return deleted
 
 
 def find_all_logbooks(db: Session):
@@ -214,6 +246,26 @@ def migrate_states(
     db.commit()
 
     return len(migrated_states)
+
+
+def discard_originals(db: Session, logbook_key: str, record_key: str | None = None):
+    """Forgets what was stored before states were changed, keeps the states."""
+    logbook = get_logbook(db, logbook_key)
+
+    statement = (
+        update(RecordState)
+        .where(RecordState.logbook_id == logbook.id)
+        .where(col(RecordState.original_data).is_not(None))
+        .values(original_data=None, original_meta=None, original_schema_version=None)
+    )
+
+    if record_key is not None:
+        statement = statement.where(RecordState.key == record_key)
+
+    discarded = db.exec(statement).rowcount
+    db.commit()
+
+    return discarded
 
 
 def delete_record_state(

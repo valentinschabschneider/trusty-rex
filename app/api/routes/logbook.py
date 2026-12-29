@@ -16,6 +16,7 @@ from app.utils import (
 
 from .schemas import (
     DiffDict,
+    DiscardOriginalsResult,
     LogbookState,
     MigrateStates,
     MigrateStatesResult,
@@ -23,6 +24,7 @@ from .schemas import (
     PreviewDiff,
     RecordStateAmount,
     RecordStateDiff,
+    UpdateLogbook,
 )
 
 router = APIRouter(tags=["logbook"])
@@ -41,6 +43,18 @@ def get_logbooks(
     db: DBSessionDep,
 ):
     return crud.find_all_logbooks(db)
+
+
+@router.patch(
+    "/logbook/{logbook_key}", response_model=LogbookBase, dependencies=[AuthDep]
+)
+def update_logbook(
+    logbook_key: str,
+    updated_logbook: UpdateLogbook,
+    db: DBSessionDep,
+):
+    """Sets after how many days states are deleted, including the latest ones."""
+    return crud.set_retention(db, logbook_key, updated_logbook.retention_days)
 
 
 @router.delete("/logbook/{logbook_key}", dependencies=[AuthDep])
@@ -113,6 +127,35 @@ def migrate_logbook_states(
         updated=crud.migrate_states(
             db, logbook_key, migration.schema_version, migration.states
         )
+    )
+
+
+@router.delete(
+    "/logbook/{logbook_key}/original",
+    response_model=DiscardOriginalsResult,
+    dependencies=[AuthDep],
+)
+def discard_logbook_originals(
+    logbook_key: str,
+    db: DBSessionDep,
+):
+    """Deletes what was stored before states were changed, for a whole logbook."""
+    return DiscardOriginalsResult(discarded=crud.discard_originals(db, logbook_key))
+
+
+@router.delete(
+    "/logbook/{logbook_key}/record/{record_key}/original",
+    response_model=DiscardOriginalsResult,
+    dependencies=[AuthDep],
+)
+def discard_record_originals(
+    logbook_key: str,
+    record_key: str,
+    db: DBSessionDep,
+):
+    """Deletes what was stored before states were changed, for one record."""
+    return DiscardOriginalsResult(
+        discarded=crud.discard_originals(db, logbook_key, record_key)
     )
 
 

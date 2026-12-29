@@ -27,6 +27,16 @@ The `id` and `created_at` of a state stay the same. What was stored before a sta
 
 The TypeScript client does steps 2 and 3 with `migrateLogbook`.
 
+## Deleting personal data
+
+Old versions count as stored data too, so keep these in mind if you store personal data:
+
+- **Expiry:** `PATCH /v1/logbook/{logbook_key}` with `{ "retention_days": 90 }` deletes every state 90 days after it was saved, including the latest one of a record. This runs at startup and then every hour, and cannot be undone. `null` turns it off, which is the default.
+- **A whole record:** `DELETE /v1/logbook/{logbook_key}/record/{record_key}` deletes all of its states.
+- **Parts of a state:** changing a state keeps the original. Afterwards, call `DELETE /v1/logbook/{logbook_key}/record/{record_key}/original` to delete the originals of that record, or `DELETE /v1/logbook/{logbook_key}/original` for the whole logbook.
+
+Do not use personal data as a record key, because keys are part of the URL and end up in access logs. Database backups need their own expiry.
+
 ## Development
 
 ```bash
