@@ -8,6 +8,11 @@ on:
     branches:
       - "main"
 
+permissions:
+  contents: read
+  # Needed by npm for provenance and to publish without a token
+  id-token: write
+
 jobs:
   api-clients:
     runs-on: ubuntu-latest
