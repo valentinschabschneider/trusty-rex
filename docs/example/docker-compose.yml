@@ -1,6 +1,6 @@
 services:
   rex:
-    image: valentinschabschneider/trusty-rex:0.4.0
+    image: valentinschabschneider/trusty-rex:0.6.0
     restart: unless-stopped
     depends_on:
       - db
@@ -12,7 +12,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       DEFAULT_LOGBOOKS: ${DEFAULT_LOGBOOKS}
     ports:
-      - 8000:80
+      - 127.0.0.1:8000:8000
 
   db:
     image: postgres:17
@@ -21,3 +21,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+
+volumes:
+  db:
