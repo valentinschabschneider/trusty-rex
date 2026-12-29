@@ -70,6 +70,10 @@ Only the main key can manage API keys, create or delete logbooks, set their rete
 
 Newly saved states are not listed. The log contains keys and ids but never the stored data, and it stays when a logbook is deleted. The API has no way to change it, but someone with access to the database can.
 
+## Deployment
+
+See the [deployment guide](docs/deployment.md) for encryption, API keys, expiry and backups.
+
 ## Development
 
 ```bash

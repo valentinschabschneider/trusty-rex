@@ -1,5 +1,6 @@
 import warnings
 from typing import Annotated, Any, Literal
+from urllib.parse import urlencode
 
 from pydantic import BeforeValidator, PostgresDsn, computed_field, model_validator
 from pydantic_core import MultiHostUrl
@@ -32,6 +33,13 @@ class Settings(BaseSettings):
     POSTGRES_USER: str | None = None
     POSTGRES_PASSWORD: str = ""
     POSTGRES_DB: str = ""
+    # Without a mode, the connection is only encrypted if the server offers it
+    POSTGRES_SSLMODE: (
+        Literal["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+        | None
+    ) = None
+    # Path of the CA certificate for verify-ca and verify-full
+    POSTGRES_SSLROOTCERT: str | None = None
 
     SQLITE_PATH: str | None = None
 
@@ -51,6 +59,18 @@ class Settings(BaseSettings):
                 host=self.POSTGRES_SERVER,
                 port=self.POSTGRES_PORT,
                 path=self.POSTGRES_DB,
+                # Part of the URL, so that it also applies to the migrations
+                query=urlencode(
+                    {
+                        name: value
+                        for name, value in (
+                            ("sslmode", self.POSTGRES_SSLMODE),
+                            ("sslrootcert", self.POSTGRES_SSLROOTCERT),
+                        )
+                        if value
+                    }
+                )
+                or None,
             )
             if self.POSTGRES_SERVER
             else None

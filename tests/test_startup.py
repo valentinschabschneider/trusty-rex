@@ -1,10 +1,12 @@
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).parent.parent
 
@@ -140,6 +142,43 @@ class TestSettings:
                 SQLITE_PATH="/db.sqlite3", POSTGRES_SERVER="db"
             ).SQLALCHEMY_DATABASE_URI
 
+    def test_postgres_encryption_is_part_of_the_url(self, settings):
+        def query(**values):
+            url = settings(
+                POSTGRES_SERVER="db", POSTGRES_USER="rex", POSTGRES_DB="rex", **values
+            ).SQLALCHEMY_DATABASE_URI
+            return dict(make_url(url).query)
+
+        assert query() == {}
+        assert query(POSTGRES_SSLMODE="require") == {"sslmode": "require"}
+        assert query(
+            POSTGRES_SSLMODE="verify-full", POSTGRES_SSLROOTCERT="/my certs/ca&1.crt"
+        ) == {"sslmode": "verify-full", "sslrootcert": "/my certs/ca&1.crt"}
+
+    def test_unknown_postgres_encryption_is_rejected(self, settings):
+        with pytest.raises(ValueError):
+            settings(POSTGRES_SERVER="db", POSTGRES_SSLMODE="required")
+
     @pytest.mark.parametrize("value", ["car,wheel", "car, wheel"])
     def test_default_logbooks(self, settings, value):
         assert settings(DEFAULT_LOGBOOKS=value).DEFAULT_LOGBOOKS == ["car", "wheel"]
+
+
+@pytest.mark.skipif(
+    "POSTGRES_SERVER" not in os.environ, reason="SQLite has no connection to encrypt"
+)
+def test_required_encryption_has_no_fallback(empty_database, run_python):
+    """Migrations and app only connect if the server supports encryption."""
+    from app.core.db import engine
+
+    with engine.connect() as connection:
+        supported = connection.exec_driver_sql("SHOW ssl").scalar() == "on"
+    empty_database["POSTGRES_SSLMODE"] = "require"
+    connect = "from app.core.db import engine; engine.connect()"
+
+    for arguments in ((*ALEMBIC, "upgrade", "head"), ("-c", connect)):
+        if supported:
+            run_python(*arguments)
+        else:
+            with pytest.raises(AssertionError, match="server does not support SSL"):
+                run_python(*arguments)
