@@ -80,3 +80,19 @@ jobs:
         working-directory: typescript-fetch-client
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # The wrapper package is tested with the client that was just generated.
+      - run: npm ci
+        working-directory: packages/typescript
+      - run: npm install --no-save ../../typescript-fetch-client
+        working-directory: packages/typescript
+      - run: npm test
+        working-directory: packages/typescript
+      - run: |
+          npm pkg set "version=$VERSION" "dependencies[@valentin.schabschneider/trusty-rex-typescript-fetch-client]=$VERSION"
+          npm publish --provenance --access public
+        if: github.event_name != 'pull_request'
+        working-directory: packages/typescript
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
