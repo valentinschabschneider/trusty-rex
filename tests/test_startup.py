@@ -1,6 +1,11 @@
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
+
+ROOT = Path(__file__).parent.parent
 
 ALEMBIC = ("-m", "alembic")
 
@@ -13,6 +18,12 @@ with TestClient(app, headers={"x-api-key": "test-key"}) as client:
     logbooks = client.get("/v1/logbook").json()
     states = client.get("/v1/logbook/car/record/r1/state")
 print(json.dumps([sorted(l["key"] for l in logbooks), states.json()]))
+"""
+
+WAIT_FOR_START = """
+import app.main
+print("ready", flush=True)
+input()
 """
 
 # Inserts a state the way version 0.5.6 stored it
@@ -45,6 +56,36 @@ def test_empty_database_is_set_up(run_python):
     for _ in range(2):
         logbooks, _ = json.loads(run_python("-c", START_APP))
         assert logbooks == ["car", "wheel"]
+
+
+@pytest.mark.parametrize("revision", [None, "1cbe38df0a0a"])
+def test_workers_can_start_at_the_same_time(run_python, empty_database, revision):
+    if revision:
+        run_python(*ALEMBIC, "upgrade", revision)
+
+    workers = [
+        subprocess.Popen(
+            [sys.executable, "-c", WAIT_FOR_START + START_APP],
+            cwd=ROOT,
+            env=empty_database,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(4)
+    ]
+    # Importing takes a different time in every process, so wait for all of them
+    for worker in workers:
+        assert worker.stdout.readline() == "ready\n"
+    for worker in workers:
+        worker.stdin.write("start\n")
+        worker.stdin.flush()
+    results = [worker.communicate(timeout=60) for worker in workers]
+
+    for worker, (output, errors) in zip(workers, results):
+        assert worker.returncode == 0, errors
+        assert json.loads(output)[0] == ["car", "wheel"]
 
 
 def test_database_of_the_previous_version_is_upgraded(run_python):
