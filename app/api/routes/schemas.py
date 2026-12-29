@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class DiffDict(BaseModel):
@@ -27,11 +27,7 @@ class RecordStateDiff(BaseModel):
     diff_to_previous: DiffDict | None
     hash: str
 
-    class Config:
-        arbitrary_types_allowed = True
-        # json_encoders = {
-        #     DeepDiff: lambda v: v.to_json(),
-        # }
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
     # @field_serializer("diff_to_previous")
     # def serialize_diff(self, diff: dict):

@@ -5,11 +5,11 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "alembic>=1.14.1",
-    "deepdiff>=8.1.1",
-    "fastapi[standard]>=0.115.7",
-    "psycopg>=3.2.4",
-    "pydantic-settings>=2.7.1",
-    "sqlmodel>=0.0.22",
-    "tenacity>=9.0.0",
+    "alembic>=1.20.1",
+    "deepdiff>=9.3.0",
+    "fastapi[standard]>=0.170.3",
+    "psycopg>=3.3.11",
+    "pydantic-settings>=2.16.4",
+    "sqlmodel>=0.0.58",
+    "tenacity>=9.2.1",
 ]

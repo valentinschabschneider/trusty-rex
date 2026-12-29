@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 
+from pydantic import ConfigDict
 from sqlmodel import Column, DateTime, JSON, Field, SQLModel, UniqueConstraint
 
 
@@ -15,8 +16,7 @@ class RecordStateBase(SQLModel):
     data: dict | list = Field(sa_type=JSON)
     meta: dict = Field(default={}, sa_type=JSON)
 
-    class Config:
-        arbitrary_types_allowed = True
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
 class RecordStateCreate(RecordStateBase):
