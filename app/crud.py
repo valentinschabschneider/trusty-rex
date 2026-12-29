@@ -3,7 +3,7 @@ from uuid import UUID
 from typing import Literal
 
 from fastapi import HTTPException, status
-from sqlmodel import Session, col, func, or_, select
+from sqlmodel import Session, col, delete, func, or_, select
 
 from app.api.routes.schemas import MigratedState
 from app.models import LogbookBase, RecordStateCreate
@@ -47,11 +47,8 @@ def get_logbook(db: Session, key: str):
 def delete_logbook(db: Session, key: str):
     logbook = get_logbook(db, key)
 
-    statement = select(RecordState).where(RecordState.logbook_id == logbook.id)
-    states = db.exec(statement).all()
-
-    for state in states:
-        db.delete(state)
+    # Delete the states first, they reference the logbook by foreign key
+    db.exec(delete(RecordState).where(RecordState.logbook_id == logbook.id))
 
     db.delete(logbook)
 
@@ -240,7 +237,7 @@ def get_record_state(
 
     if not isinstance(record_state_id, UUID):
         if record_state_id == "latest":
-            return get_latest_record_state(db, logbook_key, record_key)
+            return get_latest_record_state_or_raise(db, logbook_key, record_key)
         else:
             raise HTTPException(
                 status_code=status. HTTP_406_NOT_ACCEPTABLE, detail="Record state not found"

@@ -6,7 +6,13 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from app import crud
 from app.api.deps import AuthDep, DBSessionDep
 from app.models import LogbookBase, RecordState, RecordStateBase, RecordStateCreate
-from app.utils import DiffNotation, generate_diff, generate_diff_any, generate_diffs
+from app.utils import (
+    DiffNotation,
+    deep_diff_to_dict,
+    generate_diff,
+    generate_diff_any,
+    generate_diffs,
+)
 
 from .schemas import (
     DiffDict,
@@ -267,7 +273,6 @@ def preview_diff(
     diff = generate_diff_any(
         crud.get_latest_record_state_or_raise(db, logbook_key, record_key).data,
         preview_diff_data.data,
-        notation,
     )
 
-    return diff
+    return deep_diff_to_dict(diff, notation)
