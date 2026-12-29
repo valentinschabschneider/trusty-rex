@@ -26,13 +26,13 @@ COPY ./pyproject.toml ./uv.lock ./alembic.ini /app/
 
 # Install dependencies
 # Ref: https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers
-RUN uv sync --frozen --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY ./app /app/app
 
 # Sync the project
 # Ref: https://docs.astral.sh/uv/guides/integration/docker/#intermediate-layers
-RUN uv sync
+RUN uv sync --no-dev
 
 ENV ENVIRONMENT=production
 
