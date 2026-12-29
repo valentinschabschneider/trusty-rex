@@ -33,6 +33,20 @@ The TypeScript client does steps 2 and 3 with `migrateLogbook`.
 uv run --env-file .env fastapi run --reload app/main.py
 ```
 
+### Tests
+
+```bash
+uv run pytest
+```
+
+This runs on a temporary SQLite database. To run on Postgres, pass a server on which the tests may create and drop their own databases:
+
+```bash
+TEST_POSTGRES_URL=postgresql://user:password@localhost:5432/postgres uv run pytest
+```
+
+The `migrateLogbook` helper of the TypeScript client is tested with `node --test tests/migrateLogbook.test.mjs`.
+
 ### Migrations
 
 ```bash
