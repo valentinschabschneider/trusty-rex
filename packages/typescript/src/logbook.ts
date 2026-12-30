@@ -23,6 +23,13 @@ export interface SaveOptions {
     meta?: Record<string, unknown>;
 }
 
+export interface HistoryOptions {
+    /** Only the newest states, at most 1000. All by default. */
+    limit?: number;
+    /** Only states older than the one with this id. */
+    before?: string;
+}
+
 export interface MigrateOptions {
     /** States that are read and saved per request, at most 1000. Defaults to 100. */
     batchSize?: number;
@@ -162,13 +169,19 @@ export class Logbook<T extends object = any> {
         }
     }
 
-    /** All states of a record, oldest first. Empty if there are none. */
-    async history(record: string): Promise<HistoryEntry<T>[]> {
+    /**
+     * The states of a record, oldest first. Empty if there are none. For a long
+     * history, set a limit and pass the id of the first state as `before` to get
+     * the page before it.
+     */
+    async history(record: string, { limit, before }: HistoryOptions = {}): Promise<HistoryEntry<T>[]> {
         try {
             const states = await this.#call(record, (api, keys) =>
                 api.getRecordStatesV1LogbookLogbookKeyRecordRecordKeyStateGet({
                     ...keys,
                     notation: this.#notation,
+                    limit,
+                    before,
                 })
             );
 
@@ -178,7 +191,8 @@ export class Logbook<T extends object = any> {
                 hash: state.hash,
             }));
         } catch (error) {
-            if (isUnknownRecord(error)) {
+            // With `before`, it is that state that does not exist
+            if (before === undefined && isUnknownRecord(error)) {
                 return [];
             }
             throw error;

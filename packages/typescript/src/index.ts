@@ -5,6 +5,7 @@ export { Logbook } from './logbook.js';
 export type {
     Diff,
     HistoryEntry,
+    HistoryOptions,
     LogbookOptions,
     MigrateOptions,
     SaveOptions,

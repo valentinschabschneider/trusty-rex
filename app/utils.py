@@ -4,6 +4,7 @@ from enum import Enum
 from typing import Any
 
 from deepdiff import DeepDiff, DeepHash
+from fastapi import HTTPException, status
 
 from app.api.routes.schemas import RecordStateDiff
 from app.models import RecordStateBase
@@ -12,6 +13,24 @@ from app.models import RecordStateBase
 class DiffNotation(str, Enum):
     python = "python"
     dot = "dot"
+
+
+def check_json(*values: Any):
+    """
+    Python also reads and writes values that are not valid JSON. Postgres refuses
+    some of them, and others can be saved but never returned.
+    """
+    try:
+        json.dumps(values, allow_nan=False, ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        detail = "Text contains invalid Unicode characters"
+    except ValueError:
+        detail = "Numbers must be finite, NaN and Infinity are not valid JSON"
+    else:
+        return
+
+    # Not a validation error, those contain the input and could not be returned
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
 
 
 def generate_diff_any(base: Any, other: Any):

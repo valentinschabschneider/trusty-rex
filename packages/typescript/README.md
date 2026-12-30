@@ -56,10 +56,13 @@ process.on('SIGTERM', async () => {
 ```typescript
 await cars.latest('42'); // null if there is none
 await cars.history('42'); // oldest first, each with diffToPrevious
+await cars.history('42', { limit: 50 }); // only the newest 50
 await cars.compare('42', olderId, newerId); // newerId defaults to the latest state
 await cars.preview('42', car); // what saving would change
 await cars.records();
 ```
+
+To page through a long history, pass the `id` of the first state you got as `before`, together with `limit`. An empty result means that there are no older ones. This needs Trusty Rex 0.8.0, older versions ignore both and return everything.
 
 Diffs contain paths such as `wheels[0].size`. Data is stored as JSON, so a `Date` comes back as a string.
 

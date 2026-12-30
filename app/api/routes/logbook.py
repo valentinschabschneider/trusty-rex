@@ -1,13 +1,14 @@
 from uuid import UUID
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Path, Query, Response, status
 
 from app import crud
 from app.api.deps import CallerDep, DBSessionDep, MainCallerDep, ReadAccess, WriterDep
 from app.models import LogbookBase, RecordState, RecordStateBase, RecordStateCreate
 from app.utils import (
     DiffNotation,
+    check_json,
     deep_diff_to_dict,
     generate_diff,
     generate_diff_any,
@@ -132,6 +133,9 @@ def migrate_logbook_states(
     caller: WriterDep,
 ):
     """Replaces the data of many states at once. Saves all of them or none."""
+    for state in migration.states:
+        check_json(state.data, state.meta)
+
     return MigrateStatesResult(
         updated=crud.migrate_states(
             db,
@@ -206,12 +210,14 @@ def delete_record(
 )
 def create_record_state(
     logbook_key: str,
-    record_key: str,
+    record_key: Annotated[str, Path(max_length=255)],
     new_record_state: RecordStateCreate,
     db: DBSessionDep,
     caller: WriterDep,
     prevent_no_changes: bool = False,
 ):
+    check_json(new_record_state.data, new_record_state.meta)
+
     if prevent_no_changes:
         latest_state = crud.get_latest_record_state(db, logbook_key, record_key)
 
@@ -240,10 +246,26 @@ def get_record_states(
     record_key: str,
     db: DBSessionDep,
     notation: DiffNotation = DiffNotation.python,
+    limit: Annotated[
+        int | None,
+        Query(ge=1, le=1000, description="Only the newest states. All if omitted."),
+    ] = None,
+    before: Annotated[
+        UUID | None,
+        Query(
+            description="Only states older than this one. "
+            "Pass the id of the first state of a page to get the page before it."
+        ),
+    ] = None,
 ):
-    return generate_diffs(
-        crud.find_record_states(db, logbook_key, record_key), notation
+    """States of a record, oldest first, with what changed in each of them."""
+    # One more, because the first state of a page needs its previous one
+    states = crud.find_record_states(
+        db, logbook_key, record_key, before, None if limit is None else limit + 1
     )
+    diffs = generate_diffs(states, notation)
+
+    return diffs if limit is None else diffs[-limit:]
 
 
 @router.get(
@@ -274,6 +296,8 @@ def update_record_state(
     db: DBSessionDep,
     caller: WriterDep,
 ):
+    check_json(updated_record_state.data, updated_record_state.meta)
+
     return crud.update_record_state(
         db,
         logbook_key,
@@ -335,6 +359,8 @@ def preview_diff(
     db: DBSessionDep,
     notation: DiffNotation = DiffNotation.python,
 ):
+    check_json(preview_diff_data.data)
+
     diff = generate_diff_any(
         crud.get_latest_record_state_or_raise(db, logbook_key, record_key).data,
         preview_diff_data.data,

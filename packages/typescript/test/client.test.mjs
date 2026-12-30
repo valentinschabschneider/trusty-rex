@@ -55,6 +55,23 @@ test('saves states and returns their history', async () => {
     assert.ok((await cars.records()).some((r) => r.key === record && r.amountOfStates === 2));
 });
 
+test('returns a long history in pages', async () => {
+    const cars = connect().logbook('car');
+    const record = newRecord();
+    const ids = [];
+    for (let a = 0; a < 5; a++) ids.push((await cars.save(record, { a })).id);
+
+    const pages = [];
+    let page = await cars.history(record, { limit: 2 });
+    while (page.length > 0) {
+        pages.push(page.map((s) => s.id));
+        page = await cars.history(record, { limit: 2, before: page[0].id });
+    }
+
+    assert.deepEqual(pages, [ids.slice(3), ids.slice(1, 3), ids.slice(0, 1)]);
+    await assert.rejects(cars.history(record, { before: randomUUID() }), { status: 404 });
+});
+
 test('compares states and previews changes', async () => {
     const cars = connect().logbook('car');
     const record = newRecord();
