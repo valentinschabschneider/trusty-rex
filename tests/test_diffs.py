@@ -7,6 +7,7 @@ NO_CHANGES = {
     "dictionary_item_added": [],
     "dictionary_item_removed": [],
     "type_changes": [],
+    "changes": None,
 }
 
 # old data, new data, changes in python notation, changes in dot notation
@@ -109,6 +110,37 @@ def test_all_endpoints_report_the_same_changes(client, logbook, case, notation):
     assert compare.json() == expected
     assert history[0]["diff_to_previous"] is None
     assert history[1]["diff_to_previous"] == (expected if changes else None)
+
+
+@pytest.mark.parametrize("notation", [None, "python", "dot"])
+@pytest.mark.parametrize("prevent_no_changes", [True, False])
+def test_saving_returns_the_diff_of_the_history(logbook, notation, prevent_no_changes):
+    params = {"notation": notation} if notation else {}
+    save_params = params | {
+        "include_diff": True,
+        "prevent_no_changes": prevent_no_changes,
+    }
+
+    logbook.save({"a": {"b": 1}}, record="other")
+    first = logbook.save({"a": {"b": 1}}, params=save_params)
+    second = logbook.save({"a": {"b": 2}, "c": 1}, params=save_params)
+
+    history = logbook.history(**params)
+    assert first["diff_to_previous"] is None
+    assert second["diff_to_previous"] == history[1]["diff_to_previous"]
+    assert second["diff_to_previous"]["values_changed"]
+
+
+def test_saving_the_same_data_has_no_diff(logbook):
+    logbook.save({"a": 1})
+
+    assert logbook.save({"a": 1}, params={"include_diff": True})["diff_to_previous"] is None
+
+
+def test_saving_returns_no_diff_by_default(logbook):
+    logbook.save({"a": 1})
+
+    assert "diff_to_previous" not in logbook.save({"a": 2})
 
 
 def test_preview_saves_nothing(client, logbook):

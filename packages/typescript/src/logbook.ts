@@ -16,11 +16,30 @@ export interface LogbookOptions {
     skipUnchanged?: boolean;
     /** How diffs name a path: wheels[0].size (dot, default) or root['wheels'][0]['size']. */
     notation?: DiffNotation;
+    /** Add the old and new values to diffs, as `changes`. Defaults to false. */
+    includeValues?: boolean;
+    /**
+     * Compare list items that have the same value in this field, for example id,
+     * instead of by position.
+     */
+    matchBy?: string;
 }
 
 export interface SaveOptions {
     /** Stored next to the data and not compared, for example who changed it. */
     meta?: Record<string, unknown>;
+}
+
+export interface SaveAndReturnOptions extends SaveOptions {
+    /** Also return what changed since the previous state. Defaults to false. */
+    includeDiff?: boolean;
+}
+
+export interface HistoryOptions {
+    /** Only the newest states, at most 1000. All by default. */
+    limit?: number;
+    /** Only states older than the one with this id. */
+    before?: string;
 }
 
 export interface MigrateOptions {
@@ -40,6 +59,11 @@ export interface State<T> {
     createdAt: Date;
 }
 
+export interface SavedState<T> extends State<T> {
+    /** Only set with `includeDiff`. Null for the first state. */
+    diffToPrevious?: Diff | null;
+}
+
 export interface HistoryEntry<T> extends State<T> {
     /** What changed since the previous state, null for the first one. */
     diffToPrevious: Diff | null;
@@ -54,6 +78,18 @@ export interface Diff {
     dictionaryItemRemoved: string[];
     iterableItemAdded: string[];
     iterableItemRemoved: string[];
+    /** All of the above with their values, only set with `includeValues`. */
+    changes?: Change[];
+}
+
+export interface Change {
+    path: string;
+    /** Lists are only reported as reordered with `matchBy`. */
+    type: 'changed' | 'added' | 'removed' | 'reordered';
+    /** Null if it was added. The values of the `matchBy` field if reordered. */
+    old: any;
+    /** Null if it was removed. The values of the `matchBy` field if reordered. */
+    new: any;
 }
 
 function toState<T>(state: {
@@ -82,6 +118,14 @@ function toDiff(diff: DiffDict): Diff {
         dictionaryItemRemoved: diff.dictionaryItemRemoved ?? [],
         iterableItemAdded: diff.iterableItemAdded ?? [],
         iterableItemRemoved: diff.iterableItemRemoved ?? [],
+        ...(diff.changes && {
+            changes: diff.changes.map((change) => ({
+                path: change.path,
+                type: change.type,
+                old: change.old ?? null,
+                new: change._new ?? null,
+            })),
+        }),
     };
 }
 
@@ -104,19 +148,30 @@ export class Logbook<T extends object = any> {
     readonly #client: TrustyRex;
     readonly #schemaVersion: number | undefined;
     readonly #skipUnchanged: boolean;
-    readonly #notation: DiffNotation;
+    /** What every request that returns a diff sends. */
+    readonly #diffOptions: {
+        notation: DiffNotation;
+        includeValues: boolean;
+        matchBy: string | undefined;
+    };
 
     /** Use `logbook` of a TrustyRex client instead. */
     constructor(
         client: TrustyRex,
         readonly key: string,
-        { schemaVersion, skipUnchanged = true, notation = 'dot' }: LogbookOptions = {}
+        { 
+            schemaVersion,
+            skipUnchanged = true,
+            notation = 'dot',
+            includeValues = false,
+            matchBy,
+        }: LogbookOptions = {}
     ) {
         checkKey(key);
         this.#client = client;
         this.#schemaVersion = schemaVersion;
         this.#skipUnchanged = skipUnchanged;
-        this.#notation = notation;
+        this.#diffOptions = { notation, includeValues, matchBy };
     }
 
     /**
@@ -133,8 +188,10 @@ export class Logbook<T extends object = any> {
      * Saves the data and returns its state. If nothing changed, that is the
      * state that was already stored.
      */
-    async save(record: string, data: T, options?: SaveOptions): Promise<State<T>> {
-        const state = (await this.#store(record, data, options)) ?? (await this.latest(record));
+    async save(record: string, data: T, options?: SaveAndReturnOptions): Promise<SavedState<T>> {
+        const state =
+            (await this.#store(record, data, options)) ??
+            (options?.includeDiff ? await this.#latestWithDiff(record) : await this.latest(record));
 
         if (!state) {
             throw new TrustyRexError(`Record "${record}" was deleted while it was saved`);
@@ -162,13 +219,19 @@ export class Logbook<T extends object = any> {
         }
     }
 
-    /** All states of a record, oldest first. Empty if there are none. */
-    async history(record: string): Promise<HistoryEntry<T>[]> {
+    /**
+     * The states of a record, oldest first. Empty if there are none. For a long
+     * history, set a limit and pass the id of the first state as `before` to get
+     * the page before it.
+     */
+    async history(record: string, { limit, before }: HistoryOptions = {}): Promise<HistoryEntry<T>[]> {
         try {
             const states = await this.#call(record, (api, keys) =>
                 api.getRecordStatesV1LogbookLogbookKeyRecordRecordKeyStateGet({
                     ...keys,
-                    notation: this.#notation,
+                    ...this.#diffOptions,
+                    limit,
+                    before,
                 })
             );
 
@@ -178,7 +241,8 @@ export class Logbook<T extends object = any> {
                 hash: state.hash,
             }));
         } catch (error) {
-            if (isUnknownRecord(error)) {
+            // With `before`, it is that state that does not exist
+            if (before === undefined && isUnknownRecord(error)) {
                 return [];
             }
             throw error;
@@ -194,7 +258,7 @@ export class Logbook<T extends object = any> {
                         ...keys,
                         recordStateId: from,
                         otherRecordStateId: to,
-                        notation: this.#notation,
+                        ...this.#diffOptions,
                     }
                 )
             )
@@ -208,7 +272,7 @@ export class Logbook<T extends object = any> {
                 api.previewDiffV1LogbookLogbookKeyRecordRecordKeyStatePreviewDiffPost({
                     ...keys,
                     previewDiff: { data },
-                    notation: this.#notation,
+                    ...this.#diffOptions,
                 })
             )
         );
@@ -241,25 +305,45 @@ export class Logbook<T extends object = any> {
         );
     }
 
+    async #latestWithDiff(record: string): Promise<SavedState<T> | undefined> {
+        const [entry] = await this.history(record, { limit: 1 });
+
+        if (!entry) {
+            return undefined;
+        }
+
+        const { hash, ...state } = entry;
+        return state;
+    }
+
     /** Returns null if the data was not saved because nothing changed. */
-    async #store(record: string, data: T, { meta }: SaveOptions = {}): Promise<State<T> | null> {
+    async #store(
+        record: string,
+        data: T,
+        { meta, includeDiff }: SaveAndReturnOptions = {}
+    ): Promise<SavedState<T> | null> {
         // Copied before the first await, because the caller may go on changing it
         const recordStateCreate = JSON.parse(
             JSON.stringify({ data, meta, schemaVersion: this.#schemaVersion })
         );
 
         try {
-            return toState<T>(
-                await this.#client.enqueue(this.key, record, () =>
-                    this.#call(record, (api, keys) =>
-                        api.createRecordStateV1LogbookLogbookKeyRecordRecordKeyStatePost({
-                            ...keys,
-                            recordStateCreate,
-                            preventNoChanges: this.#skipUnchanged,
-                        })
-                    )
+            const saved = await this.#client.enqueue(this.key, record, () =>
+                this.#call(record, (api, keys) =>
+                    api.createRecordStateV1LogbookLogbookKeyRecordRecordKeyStatePost({
+                        ...keys,
+                        recordStateCreate,
+                        preventNoChanges: this.#skipUnchanged,
+                        includeDiff,
+                        ...this.#diffOptions,
+                    })
                 )
             );
+            const state = toState<T>(saved);
+
+            return includeDiff
+                ? { ...state, diffToPrevious: saved.diffToPrevious ? toDiff(saved.diffToPrevious) : null }
+                : state;
         } catch (error) {
             if (error instanceof TrustyRexError && error.status === 406) {
                 return null;

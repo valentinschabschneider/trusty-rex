@@ -416,6 +416,8 @@ def get_latest_record_state(db: Session, logbook_key: str, record_key: str):
         .where(RecordState.logbook_id == logbook.id)
         .where(RecordState.key == record_key)
         .order_by(RecordState.created_at.desc())
+        # Without it, the database sends the whole history
+        .limit(1)
     )
     state = db.exec(statement).first()
 
@@ -433,18 +435,35 @@ def get_latest_record_state_or_raise(db: Session, logbook_key: str, record_key: 
     return state
 
 
-def find_record_states(db: Session, logbook_key: str, record_key: str):
+def find_record_states(
+    db: Session,
+    logbook_key: str,
+    record_key: str,
+    before: UUID | None = None,
+    limit: int | None = None,
+):
+    """
+    The newest states of a record that are older than the given one, oldest first.
+    """
     logbook = get_logbook(db, logbook_key)
 
-    record_states = (
-        db.query(RecordState)
-        .filter(RecordState.logbook_id == logbook.id)
-        .filter(RecordState.key == record_key)
-        .order_by(RecordState.key, RecordState.created_at)
-        .all()
+    statement = (
+        select(RecordState)
+        .where(RecordState.logbook_id == logbook.id)
+        .where(RecordState.key == record_key)
+        .order_by(col(RecordState.created_at).desc())
+        .limit(limit)
     )
 
-    if not record_states:
+    if before is not None:
+        # Raises if the state does not exist
+        next_state = get_record_state(db, logbook_key, record_key, before)
+        statement = statement.where(RecordState.created_at < next_state.created_at)
+
+    record_states = db.exec(statement).all()[::-1]
+
+    # There is nothing before the first state, but the record exists
+    if not record_states and before is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Record not found"
         )

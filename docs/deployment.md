@@ -2,6 +2,10 @@
 
 [`docs/example`](example) contains a Docker Compose setup to start from. Change its passwords and API key. This guide covers what Trusty Rex cannot do on its own.
 
+## Check that it runs
+
+`GET /health` answers 200 if Trusty Rex can reach its database, otherwise 503. It needs no API key. The Docker image already checks it every 30 seconds, so `docker ps` shows whether the container is healthy. Docker alone does not restart unhealthy containers.
+
 ## Encrypt requests
 
 Trusty Rex only speaks plain HTTP. Put a reverse proxy that handles HTTPS in front of it, and don't make port 8000 reachable from other machines. With [Caddy](https://caddyserver.com) on the same machine, this is enough:

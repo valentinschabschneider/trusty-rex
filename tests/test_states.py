@@ -2,6 +2,9 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
+
+from app.models import RecordState
 
 
 @pytest.mark.parametrize(
@@ -63,6 +66,104 @@ def test_history_is_in_the_order_of_saving(logbook):
 
     assert [state["id"] for state in logbook.history()] == saved
     assert logbook.state("latest")["id"] == saved[-1]
+
+
+def test_reading_the_latest_state_loads_no_others(client, logbook):
+    for i in range(3):
+        logbook.save({"version": i})
+
+    loaded = []
+
+    def count(state, context):
+        loaded.append(state.id)
+
+    event.listen(RecordState, "load", count)
+    try:
+        latest = logbook.state("latest")
+        logbook.save({"version": 3}, params={"prevent_no_changes": True})
+    finally:
+        event.remove(RecordState, "load", count)
+
+    assert latest["data"] == {"version": 2}
+    assert len(loaded) == 2
+
+
+class TestHistoryPages:
+    def test_pages_add_up_to_the_whole_history(self, logbook):
+        for i in range(5):
+            logbook.save({"version": i})
+        logbook.save({"version": 0}, record="other")
+        history = logbook.history()
+
+        newest = logbook.history(limit=2)
+        middle = logbook.history(limit=2, before=newest[0]["id"])
+        oldest = logbook.history(limit=2, before=middle[0]["id"])
+
+        # Includes the diffs, also of the first state of every page
+        assert newest == history[3:]
+        assert middle == history[1:3]
+        assert oldest == history[:1]
+        assert logbook.history(limit=2, before=oldest[0]["id"]) == []
+
+    def test_limit_and_before_work_on_their_own(self, logbook):
+        for i in range(3):
+            logbook.save({"version": i})
+        history = logbook.history()
+
+        assert logbook.history(limit=3) == history
+        assert logbook.history(limit=1000) == history
+        assert logbook.history(before=history[2]["id"]) == history[:2]
+
+    def test_invalid_pages_are_rejected(self, client, logbook):
+        logbook.save({"a": 1})
+        other = logbook.save({"a": 1}, record="other")
+        url = logbook.record_url()
+
+        assert client.get(url, params={"limit": 0}).status_code == 422
+        assert client.get(url, params={"limit": 1001}).status_code == 422
+        assert client.get(url, params={"before": "text"}).status_code == 422
+        assert client.get(url, params={"before": str(uuid4())}).status_code == 404
+        assert client.get(url, params={"before": other["id"]}).status_code == 404
+        assert client.get(f"{url}x", params={"limit": 1}).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("NaN", "Numbers must be finite"),
+        ("-Infinity", "Numbers must be finite"),
+        ("1e999", "Numbers must be finite"),
+        (r'"\ud800"', "invalid Unicode"),
+    ],
+)
+def test_values_that_are_not_json_are_rejected(client, logbook, value, message):
+    state = logbook.save({"a": 1})
+    url = logbook.record_url()
+    data = f'{{"a": [{value}]}}'
+    migrated = f'{{"id": "{state["id"]}", "data": {data}}}'
+
+    for method, path, body in [
+        ("POST", url, f'{{"data": {data}}}'),
+        ("POST", url, f'{{"data": {{}}, "meta": {data}}}'),
+        ("PUT", f"{url}/{state['id']}", f'{{"data": {data}}}'),
+        ("POST", f"{url}/preview-diff", f'{{"data": {data}}}'),
+        ("PATCH", f"{logbook.url}/state", f'{{"schema_version": 2, "states": [{migrated}]}}'),
+    ]:
+        response = client.request(method, path, content=body)
+
+        assert response.status_code == 422, (method, path)
+        assert message in response.json()["detail"]
+
+    assert [s["data"] for s in logbook.history()] == [{"a": 1}]
+
+
+def test_too_long_record_key_is_rejected(client, logbook):
+    logbook.save({"a": 1}, record="k" * 255)
+
+    response = client.post(logbook.record_url("k" * 256), json={"data": {"a": 1}})
+
+    assert response.status_code == 422
+    assert "255" in response.text
 
 
 def test_records_and_logbooks_are_separate(client, new_logbook):

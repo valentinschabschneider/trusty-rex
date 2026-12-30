@@ -25,6 +25,8 @@ cars.send('42', { name: 'Rex', wheels: [{ size: 17 }] });
 - **`send(record, data)`** saves in the background. It never throws, so your app keeps working when Trusty Rex does not.
 - **`await save(record, data)`** returns the saved state and throws a `TrustyRexError` if it fails.
 
+`save` also returns `diffToPrevious` if you pass `{ includeDiff: true }`. If nothing changed, you get the stored state with the changes it made. This needs Trusty Rex 0.8.0.
+
 Both take `{ meta }` as a third argument, for example to store who made the change. Data that equals the latest state is not saved again, even if `meta` differs. Set `skipUnchanged: false` on the logbook to save it anyway.
 
 Failed attempts are repeated 3 times, and states of the same record are saved in the order of the calls. A repeated attempt never saves data that equals the latest state, so that a lost response does not lead to a duplicate.
@@ -56,12 +58,27 @@ process.on('SIGTERM', async () => {
 ```typescript
 await cars.latest('42'); // null if there is none
 await cars.history('42'); // oldest first, each with diffToPrevious
+await cars.history('42', { limit: 50 }); // only the newest 50
 await cars.compare('42', olderId, newerId); // newerId defaults to the latest state
 await cars.preview('42', car); // what saving would change
 await cars.records();
 ```
 
-Diffs contain paths such as `wheels[0].size`. Data is stored as JSON, so a `Date` comes back as a string.
+To page through a long history, pass the `id` of the first state you got as `before`, together with `limit`. An empty result means that there are no older ones. This needs Trusty Rex 0.8.0, older versions ignore both and return everything.
+
+Diffs contain paths such as `wheels[0].size`. Two options of the logbook change what they contain, both need Trusty Rex 0.8.0:
+
+```typescript
+const cars = trustyRex.logbook<Car>('car', { includeValues: true, matchBy: 'id' });
+
+(await cars.compare('42', olderId)).changes;
+// [{ path: 'wheels[id=2].size', type: 'changed', old: 17, new: 18 }]
+```
+
+- **`includeValues`** adds `changes`, a list with the old and new values.
+- **`matchBy`** compares list items that have the same value in this field, instead of by position. Without it, removing the first item of a list shows all later ones as changed.
+
+Data is stored as JSON, so a `Date` comes back as a string.
 
 ## Changing the type of your data
 

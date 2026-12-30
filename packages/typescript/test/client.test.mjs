@@ -55,6 +55,23 @@ test('saves states and returns their history', async () => {
     assert.ok((await cars.records()).some((r) => r.key === record && r.amountOfStates === 2));
 });
 
+test('returns a long history in pages', async () => {
+    const cars = connect().logbook('car');
+    const record = newRecord();
+    const ids = [];
+    for (let a = 0; a < 5; a++) ids.push((await cars.save(record, { a })).id);
+
+    const pages = [];
+    let page = await cars.history(record, { limit: 2 });
+    while (page.length > 0) {
+        pages.push(page.map((s) => s.id));
+        page = await cars.history(record, { limit: 2, before: page[0].id });
+    }
+
+    assert.deepEqual(pages, [ids.slice(3), ids.slice(1, 3), ids.slice(0, 1)]);
+    await assert.rejects(cars.history(record, { before: randomUUID() }), { status: 404 });
+});
+
 test('compares states and previews changes', async () => {
     const cars = connect().logbook('car');
     const record = newRecord();
@@ -77,6 +94,46 @@ test('only saves unchanged data if asked to', async () => {
 
     const second = await connect().logbook('car', { skipUnchanged: false }).save(record, { a: 1 });
     assert.notEqual(second.id, first.id);
+});
+
+test('returns what changed when saving', async () => {
+    const record = newRecord();
+    const save = (data, fetch) =>
+        connect(fetch && { fetch }).logbook('car').save(record, data, { includeDiff: true });
+
+    const first = await save({ a: 1 });
+    const second = await save({ a: 2 });
+    const unchanged = await save({ a: 2 });
+    const afterRetry = await save({ a: 2, b: 1 }, faultyFetch(lostResponse));
+
+    assert.equal(first.diffToPrevious, null);
+    assert.deepEqual(second.diffToPrevious.valuesChanged, ['a']);
+    // The state that was already stored, with its own changes
+    assert.deepEqual(unchanged, second);
+    assert.deepEqual(afterRetry.diffToPrevious.dictionaryItemAdded, ['b']);
+    assert.ok(!('diffToPrevious' in (await connect().logbook('car').save(record, { a: 3 }))));
+});
+
+test('returns old and new values and matches list items', async () => {
+    const record = newRecord();
+    const cars = connect().logbook('car', { includeValues: true, matchBy: 'id' });
+    const wheel = (id, size) => ({ id, size });
+    const changes = [
+        { path: 'wheels[id=2].size', type: 'changed', old: 17, new: 18 },
+        { path: 'owner', type: 'added', old: null, new: { firstName: 'Eve' } },
+        { path: 'wheels[id=1]', type: 'removed', old: wheel(1, 16), new: null },
+    ];
+
+    const first = await cars.save(record, { wheels: [wheel(1, 16), wheel(2, 17)] });
+    const next = { wheels: [wheel(2, 18)], owner: { firstName: 'Eve' } };
+    const preview = await cars.preview(record, next);
+    const saved = await cars.save(record, next, { includeDiff: true });
+
+    assert.deepEqual(preview.changes, changes);
+    assert.deepEqual(saved.diffToPrevious.changes, changes);
+    assert.deepEqual((await cars.compare(record, first.id)).changes, changes);
+    assert.deepEqual((await cars.history(record))[1].diffToPrevious.changes, changes);
+    assert.ok(!('changes' in (await connect().logbook('car').compare(record, first.id))));
 });
 
 test('an unknown record is empty, an unknown logbook is an error', async () => {
