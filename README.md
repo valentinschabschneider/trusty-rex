@@ -19,6 +19,22 @@ cars.send('42', car);
 
 The [package](packages/typescript/README.md) also reads the history, compares states and migrates them. It is built on a [generated client](https://www.npmjs.com/package/@valentin.schabschneider/trusty-rex-typescript-fetch-client), which can be used on its own.
 
+## Comparing states
+
+Comparing, previewing, the history and saving with `include_diff=true` return the paths of what changed. These parameters work for all of them:
+
+- **`notation=dot`** writes paths as `wheels[0].size` instead of `root['wheels'][0]['size']`.
+- **`include_values=true`** adds a list with the old and new values:
+
+  ```json
+  "changes": [
+    { "path": "price", "type": "changed", "old": 19900, "new": 18500 },
+    { "path": "owner", "type": "added", "old": null, "new": { "name": "Eve" } }
+  ]
+  ```
+
+- **`match_by=id`** compares list items that have the same `id`, or any other field, instead of by position. Otherwise, removing the first item of a list shows all later ones as changed. Paths then look like `wheels[id=2].size`, and a list whose items only changed places is `reordered`. A list is still compared by position if an item lacks the field or two items have the same value. This does not affect `prevent_no_changes`.
+
 ## Seeing what a save changed
 
 Add `include_diff=true` when saving a state, and the response has a `diff_to_previous` like in the history. It is `null` if nothing changed or it is the first state. Together with `prevent_no_changes=true`, unchanged data is still rejected.

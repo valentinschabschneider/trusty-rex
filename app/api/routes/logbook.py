@@ -1,18 +1,18 @@
 from uuid import UUID
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Path, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 
 from app import crud
 from app.api.deps import CallerDep, DBSessionDep, MainCallerDep, ReadAccess, WriterDep
 from app.models import LogbookBase, RecordState, RecordStateBase, RecordStateCreate
 from app.utils import (
-    DiffNotation,
+    DiffOptions,
     check_json,
-    deep_diff_to_dict,
     generate_diff,
     generate_diff_any,
     generate_diffs,
+    has_changes,
 )
 
 from .schemas import (
@@ -30,6 +30,8 @@ from .schemas import (
 )
 
 router = APIRouter(tags=["logbook"])
+
+DiffOptionsDep = Annotated[DiffOptions, Depends()]
 
 
 @router.post("/logbook", response_model=LogbookBase)
@@ -217,26 +219,26 @@ def create_record_state(
     new_record_state: RecordStateCreate,
     db: DBSessionDep,
     caller: WriterDep,
+    options: DiffOptionsDep,
     prevent_no_changes: bool = False,
     include_diff: Annotated[
         bool, Query(description="Return what changed since the previous state")
     ] = False,
-    notation: DiffNotation = DiffNotation.python,
 ):
     check_json(new_record_state.data, new_record_state.meta)
 
-    diff = None
+    latest_state = None
 
     if prevent_no_changes or include_diff:
         latest_state = crud.get_latest_record_state(db, logbook_key, record_key)
 
-        if latest_state is not None:
+        if prevent_no_changes and latest_state is not None:
             diff = generate_diff_any(
                 latest_state.data,
                 new_record_state.data,
             )
 
-            if prevent_no_changes and len(diff.affected_paths) == 0:
+            if len(diff.affected_paths) == 0:
                 raise HTTPException(
                     status_code=status.HTTP_406_NOT_ACCEPTABLE,
                     detail="No changes detected",
@@ -246,10 +248,14 @@ def create_record_state(
     result = SavedRecordState(**saved.model_dump())
 
     if include_diff:
-        changes = deep_diff_to_dict(diff, notation) if diff else None
+        diff = (
+            generate_diff(latest_state.data, new_record_state.data, options)
+            if latest_state is not None
+            else {}
+        )
         # All fields have to be set, or the empty ones are left out too
         result.diff_to_previous = (
-            DiffDict(**(DiffDict().model_dump() | changes)) if changes else None
+            DiffDict(**(DiffDict().model_dump() | diff)) if has_changes(diff) else None
         )
 
     return result
@@ -264,7 +270,7 @@ def get_record_states(
     logbook_key: str,
     record_key: str,
     db: DBSessionDep,
-    notation: DiffNotation = DiffNotation.python,
+    options: DiffOptionsDep,
     limit: Annotated[
         int | None,
         Query(ge=1, le=1000, description="Only the newest states. All if omitted."),
@@ -282,7 +288,7 @@ def get_record_states(
     states = crud.find_record_states(
         db, logbook_key, record_key, before, None if limit is None else limit + 1
     )
-    diffs = generate_diffs(states, notation)
+    diffs = generate_diffs(states, options)
 
     return diffs if limit is None else diffs[-limit:]
 
@@ -355,15 +361,13 @@ def get_record_state_compare(
     record_state_id: UUID | Literal["latest"],
     other_record_state_id: UUID | Literal["latest"],
     db: DBSessionDep,
-    notation: DiffNotation = DiffNotation.python,
+    options: DiffOptionsDep,
 ):
-    diff = generate_diff(
-        crud.get_record_state(db, logbook_key, record_key, record_state_id),
-        crud.get_record_state(db, logbook_key, record_key, other_record_state_id),
-        notation,
+    return generate_diff(
+        crud.get_record_state(db, logbook_key, record_key, record_state_id).data,
+        crud.get_record_state(db, logbook_key, record_key, other_record_state_id).data,
+        options,
     )
-
-    return diff
 
 
 @router.post(
@@ -376,13 +380,12 @@ def preview_diff(
     record_key: str,
     preview_diff_data: PreviewDiff,
     db: DBSessionDep,
-    notation: DiffNotation = DiffNotation.python,
+    options: DiffOptionsDep,
 ):
     check_json(preview_diff_data.data)
 
-    diff = generate_diff_any(
+    return generate_diff(
         crud.get_latest_record_state_or_raise(db, logbook_key, record_key).data,
         preview_diff_data.data,
+        options,
     )
-
-    return deep_diff_to_dict(diff, notation)

@@ -114,6 +114,28 @@ test('returns what changed when saving', async () => {
     assert.ok(!('diffToPrevious' in (await connect().logbook('car').save(record, { a: 3 }))));
 });
 
+test('returns old and new values and matches list items', async () => {
+    const record = newRecord();
+    const cars = connect().logbook('car', { includeValues: true, matchBy: 'id' });
+    const wheel = (id, size) => ({ id, size });
+    const changes = [
+        { path: 'wheels[id=2].size', type: 'changed', old: 17, new: 18 },
+        { path: 'owner', type: 'added', old: null, new: { firstName: 'Eve' } },
+        { path: 'wheels[id=1]', type: 'removed', old: wheel(1, 16), new: null },
+    ];
+
+    const first = await cars.save(record, { wheels: [wheel(1, 16), wheel(2, 17)] });
+    const next = { wheels: [wheel(2, 18)], owner: { firstName: 'Eve' } };
+    const preview = await cars.preview(record, next);
+    const saved = await cars.save(record, next, { includeDiff: true });
+
+    assert.deepEqual(preview.changes, changes);
+    assert.deepEqual(saved.diffToPrevious.changes, changes);
+    assert.deepEqual((await cars.compare(record, first.id)).changes, changes);
+    assert.deepEqual((await cars.history(record))[1].diffToPrevious.changes, changes);
+    assert.ok(!('changes' in (await connect().logbook('car').compare(record, first.id))));
+});
+
 test('an unknown record is empty, an unknown logbook is an error', async () => {
     const client = connect();
 

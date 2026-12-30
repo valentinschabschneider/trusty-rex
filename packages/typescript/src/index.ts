@@ -3,6 +3,7 @@ export type { FailedSend, TrustyRexOptions } from './client.js';
 export { TrustyRexError } from './errors.js';
 export { Logbook } from './logbook.js';
 export type {
+    Change,
     Diff,
     HistoryEntry,
     HistoryOptions,

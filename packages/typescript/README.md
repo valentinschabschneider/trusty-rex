@@ -66,7 +66,19 @@ await cars.records();
 
 To page through a long history, pass the `id` of the first state you got as `before`, together with `limit`. An empty result means that there are no older ones. This needs Trusty Rex 0.8.0, older versions ignore both and return everything.
 
-Diffs contain paths such as `wheels[0].size`. Data is stored as JSON, so a `Date` comes back as a string.
+Diffs contain paths such as `wheels[0].size`. Two options of the logbook change what they contain, both need Trusty Rex 0.8.0:
+
+```typescript
+const cars = trustyRex.logbook<Car>('car', { includeValues: true, matchBy: 'id' });
+
+(await cars.compare('42', olderId)).changes;
+// [{ path: 'wheels[id=2].size', type: 'changed', old: 17, new: 18 }]
+```
+
+- **`includeValues`** adds `changes`, a list with the old and new values.
+- **`matchBy`** compares list items that have the same value in this field, instead of by position. Without it, removing the first item of a list shows all later ones as changed.
+
+Data is stored as JSON, so a `Date` comes back as a string.
 
 ## Changing the type of your data
 

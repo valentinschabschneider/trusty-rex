@@ -16,6 +16,13 @@ export interface LogbookOptions {
     skipUnchanged?: boolean;
     /** How diffs name a path: wheels[0].size (dot, default) or root['wheels'][0]['size']. */
     notation?: DiffNotation;
+    /** Add the old and new values to diffs, as `changes`. Defaults to false. */
+    includeValues?: boolean;
+    /**
+     * Compare list items that have the same value in this field, for example id,
+     * instead of by position.
+     */
+    matchBy?: string;
 }
 
 export interface SaveOptions {
@@ -71,6 +78,18 @@ export interface Diff {
     dictionaryItemRemoved: string[];
     iterableItemAdded: string[];
     iterableItemRemoved: string[];
+    /** All of the above with their values, only set with `includeValues`. */
+    changes?: Change[];
+}
+
+export interface Change {
+    path: string;
+    /** Lists are only reported as reordered with `matchBy`. */
+    type: 'changed' | 'added' | 'removed' | 'reordered';
+    /** Null if it was added. The values of the `matchBy` field if reordered. */
+    old: any;
+    /** Null if it was removed. The values of the `matchBy` field if reordered. */
+    new: any;
 }
 
 function toState<T>(state: {
@@ -99,6 +118,14 @@ function toDiff(diff: DiffDict): Diff {
         dictionaryItemRemoved: diff.dictionaryItemRemoved ?? [],
         iterableItemAdded: diff.iterableItemAdded ?? [],
         iterableItemRemoved: diff.iterableItemRemoved ?? [],
+        ...(diff.changes && {
+            changes: diff.changes.map((change) => ({
+                path: change.path,
+                type: change.type,
+                old: change.old ?? null,
+                new: change._new ?? null,
+            })),
+        }),
     };
 }
 
@@ -121,19 +148,30 @@ export class Logbook<T extends object = any> {
     readonly #client: TrustyRex;
     readonly #schemaVersion: number | undefined;
     readonly #skipUnchanged: boolean;
-    readonly #notation: DiffNotation;
+    /** What every request that returns a diff sends. */
+    readonly #diffOptions: {
+        notation: DiffNotation;
+        includeValues: boolean;
+        matchBy: string | undefined;
+    };
 
     /** Use `logbook` of a TrustyRex client instead. */
     constructor(
         client: TrustyRex,
         readonly key: string,
-        { schemaVersion, skipUnchanged = true, notation = 'dot' }: LogbookOptions = {}
+        { 
+            schemaVersion,
+            skipUnchanged = true,
+            notation = 'dot',
+            includeValues = false,
+            matchBy,
+        }: LogbookOptions = {}
     ) {
         checkKey(key);
         this.#client = client;
         this.#schemaVersion = schemaVersion;
         this.#skipUnchanged = skipUnchanged;
-        this.#notation = notation;
+        this.#diffOptions = { notation, includeValues, matchBy };
     }
 
     /**
@@ -191,7 +229,7 @@ export class Logbook<T extends object = any> {
             const states = await this.#call(record, (api, keys) =>
                 api.getRecordStatesV1LogbookLogbookKeyRecordRecordKeyStateGet({
                     ...keys,
-                    notation: this.#notation,
+                    ...this.#diffOptions,
                     limit,
                     before,
                 })
@@ -220,7 +258,7 @@ export class Logbook<T extends object = any> {
                         ...keys,
                         recordStateId: from,
                         otherRecordStateId: to,
-                        notation: this.#notation,
+                        ...this.#diffOptions,
                     }
                 )
             )
@@ -234,7 +272,7 @@ export class Logbook<T extends object = any> {
                 api.previewDiffV1LogbookLogbookKeyRecordRecordKeyStatePreviewDiffPost({
                     ...keys,
                     previewDiff: { data },
-                    notation: this.#notation,
+                    ...this.#diffOptions,
                 })
             )
         );
@@ -297,7 +335,7 @@ export class Logbook<T extends object = any> {
                         recordStateCreate,
                         preventNoChanges: this.#skipUnchanged,
                         includeDiff,
-                        notation: this.#notation,
+                        ...this.#diffOptions,
                     })
                 )
             );

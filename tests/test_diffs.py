@@ -7,6 +7,7 @@ NO_CHANGES = {
     "dictionary_item_added": [],
     "dictionary_item_removed": [],
     "type_changes": [],
+    "changes": None,
 }
 
 # old data, new data, changes in python notation, changes in dot notation

@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -12,6 +12,19 @@ from pydantic import (
 )
 
 
+class ValueChange(BaseModel):
+    path: str
+    type: Literal["changed", "added", "removed", "reordered"] = Field(
+        description="Reordered lists only occur with match_by"
+    )
+    old: Any = Field(
+        default=None, description="Null if added. For reordered, the matched fields."
+    )
+    new: Any = Field(
+        default=None, description="Null if removed. For reordered, the matched fields."
+    )
+
+
 class DiffDict(BaseModel):
     values_changed: list = []
     iterable_item_added: list = []
@@ -19,6 +32,9 @@ class DiffDict(BaseModel):
     dictionary_item_added: list = []
     dictionary_item_removed: list = []
     type_changes: list = []
+    changes: list[ValueChange] | None = Field(
+        default=None, description="Everything above with values, for include_values"
+    )
 
 
 class UpdateLogbook(BaseModel):
