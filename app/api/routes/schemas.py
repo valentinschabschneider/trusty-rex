@@ -59,6 +59,21 @@ class RecordStateDiff(BaseModel):
     #     return json.loads(diff.to_json())
 
 
+class SavedRecordState(BaseModel):
+    id: uuid.UUID
+    logbook_id: uuid.UUID
+    key: str
+    data: dict | list
+    meta: dict
+    schema_version: int | None
+    created_at: datetime
+    diff_to_previous: DiffDict | None = Field(
+        default=None,
+        description="Only with include_diff. Null if nothing changed or there is "
+        "no previous state.",
+    )
+
+
 class PreviewDiff(BaseModel):
     data: dict | list
 

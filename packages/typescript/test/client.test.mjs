@@ -96,6 +96,24 @@ test('only saves unchanged data if asked to', async () => {
     assert.notEqual(second.id, first.id);
 });
 
+test('returns what changed when saving', async () => {
+    const record = newRecord();
+    const save = (data, fetch) =>
+        connect(fetch && { fetch }).logbook('car').save(record, data, { includeDiff: true });
+
+    const first = await save({ a: 1 });
+    const second = await save({ a: 2 });
+    const unchanged = await save({ a: 2 });
+    const afterRetry = await save({ a: 2, b: 1 }, faultyFetch(lostResponse));
+
+    assert.equal(first.diffToPrevious, null);
+    assert.deepEqual(second.diffToPrevious.valuesChanged, ['a']);
+    // The state that was already stored, with its own changes
+    assert.deepEqual(unchanged, second);
+    assert.deepEqual(afterRetry.diffToPrevious.dictionaryItemAdded, ['b']);
+    assert.ok(!('diffToPrevious' in (await connect().logbook('car').save(record, { a: 3 }))));
+});
+
 test('an unknown record is empty, an unknown logbook is an error', async () => {
     const client = connect();
 

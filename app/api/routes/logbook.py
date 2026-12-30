@@ -25,6 +25,7 @@ from .schemas import (
     PreviewDiff,
     RecordStateAmount,
     RecordStateDiff,
+    SavedRecordState,
     UpdateLogbook,
 )
 
@@ -206,7 +207,9 @@ def delete_record(
 
 @router.post(
     "/logbook/{logbook_key}/record/{record_key}/state",
-    response_model=RecordState,
+    response_model=SavedRecordState,
+    # Leaves out the diff if it was not asked for
+    response_model_exclude_unset=True,
 )
 def create_record_state(
     logbook_key: str,
@@ -215,10 +218,16 @@ def create_record_state(
     db: DBSessionDep,
     caller: WriterDep,
     prevent_no_changes: bool = False,
+    include_diff: Annotated[
+        bool, Query(description="Return what changed since the previous state")
+    ] = False,
+    notation: DiffNotation = DiffNotation.python,
 ):
     check_json(new_record_state.data, new_record_state.meta)
 
-    if prevent_no_changes:
+    diff = None
+
+    if prevent_no_changes or include_diff:
         latest_state = crud.get_latest_record_state(db, logbook_key, record_key)
 
         if latest_state is not None:
@@ -227,13 +236,23 @@ def create_record_state(
                 new_record_state.data,
             )
 
-            if len(diff.affected_paths) == 0:
+            if prevent_no_changes and len(diff.affected_paths) == 0:
                 raise HTTPException(
                     status_code=status.HTTP_406_NOT_ACCEPTABLE,
                     detail="No changes detected",
                 )
 
-    return crud.create_record_state(db, logbook_key, record_key, new_record_state)
+    saved = crud.create_record_state(db, logbook_key, record_key, new_record_state)
+    result = SavedRecordState(**saved.model_dump())
+
+    if include_diff:
+        changes = deep_diff_to_dict(diff, notation) if diff else None
+        # All fields have to be set, or the empty ones are left out too
+        result.diff_to_previous = (
+            DiffDict(**(DiffDict().model_dump() | changes)) if changes else None
+        )
+
+    return result
 
 
 @router.get(

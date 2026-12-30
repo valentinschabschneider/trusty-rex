@@ -23,6 +23,11 @@ export interface SaveOptions {
     meta?: Record<string, unknown>;
 }
 
+export interface SaveAndReturnOptions extends SaveOptions {
+    /** Also return what changed since the previous state. Defaults to false. */
+    includeDiff?: boolean;
+}
+
 export interface HistoryOptions {
     /** Only the newest states, at most 1000. All by default. */
     limit?: number;
@@ -45,6 +50,11 @@ export interface State<T> {
     meta: Record<string, any>;
     schemaVersion: number | null;
     createdAt: Date;
+}
+
+export interface SavedState<T> extends State<T> {
+    /** Only set with `includeDiff`. Null for the first state. */
+    diffToPrevious?: Diff | null;
 }
 
 export interface HistoryEntry<T> extends State<T> {
@@ -140,8 +150,10 @@ export class Logbook<T extends object = any> {
      * Saves the data and returns its state. If nothing changed, that is the
      * state that was already stored.
      */
-    async save(record: string, data: T, options?: SaveOptions): Promise<State<T>> {
-        const state = (await this.#store(record, data, options)) ?? (await this.latest(record));
+    async save(record: string, data: T, options?: SaveAndReturnOptions): Promise<SavedState<T>> {
+        const state =
+            (await this.#store(record, data, options)) ??
+            (options?.includeDiff ? await this.#latestWithDiff(record) : await this.latest(record));
 
         if (!state) {
             throw new TrustyRexError(`Record "${record}" was deleted while it was saved`);
@@ -255,25 +267,45 @@ export class Logbook<T extends object = any> {
         );
     }
 
+    async #latestWithDiff(record: string): Promise<SavedState<T> | undefined> {
+        const [entry] = await this.history(record, { limit: 1 });
+
+        if (!entry) {
+            return undefined;
+        }
+
+        const { hash, ...state } = entry;
+        return state;
+    }
+
     /** Returns null if the data was not saved because nothing changed. */
-    async #store(record: string, data: T, { meta }: SaveOptions = {}): Promise<State<T> | null> {
+    async #store(
+        record: string,
+        data: T,
+        { meta, includeDiff }: SaveAndReturnOptions = {}
+    ): Promise<SavedState<T> | null> {
         // Copied before the first await, because the caller may go on changing it
         const recordStateCreate = JSON.parse(
             JSON.stringify({ data, meta, schemaVersion: this.#schemaVersion })
         );
 
         try {
-            return toState<T>(
-                await this.#client.enqueue(this.key, record, () =>
-                    this.#call(record, (api, keys) =>
-                        api.createRecordStateV1LogbookLogbookKeyRecordRecordKeyStatePost({
-                            ...keys,
-                            recordStateCreate,
-                            preventNoChanges: this.#skipUnchanged,
-                        })
-                    )
+            const saved = await this.#client.enqueue(this.key, record, () =>
+                this.#call(record, (api, keys) =>
+                    api.createRecordStateV1LogbookLogbookKeyRecordRecordKeyStatePost({
+                        ...keys,
+                        recordStateCreate,
+                        preventNoChanges: this.#skipUnchanged,
+                        includeDiff,
+                        notation: this.#notation,
+                    })
                 )
             );
+            const state = toState<T>(saved);
+
+            return includeDiff
+                ? { ...state, diffToPrevious: saved.diffToPrevious ? toDiff(saved.diffToPrevious) : null }
+                : state;
         } catch (error) {
             if (error instanceof TrustyRexError && error.status === 406) {
                 return null;

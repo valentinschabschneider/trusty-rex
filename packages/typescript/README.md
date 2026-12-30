@@ -25,6 +25,8 @@ cars.send('42', { name: 'Rex', wheels: [{ size: 17 }] });
 - **`send(record, data)`** saves in the background. It never throws, so your app keeps working when Trusty Rex does not.
 - **`await save(record, data)`** returns the saved state and throws a `TrustyRexError` if it fails.
 
+`save` also returns `diffToPrevious` if you pass `{ includeDiff: true }`. If nothing changed, you get the stored state with the changes it made. This needs Trusty Rex 0.8.0.
+
 Both take `{ meta }` as a third argument, for example to store who made the change. Data that equals the latest state is not saved again, even if `meta` differs. Set `skipUnchanged: false` on the logbook to save it anyway.
 
 Failed attempts are repeated 3 times, and states of the same record are saved in the order of the calls. A repeated attempt never saves data that equals the latest state, so that a lost response does not lead to a duplicate.

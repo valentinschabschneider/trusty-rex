@@ -8,6 +8,8 @@ export type {
     HistoryOptions,
     LogbookOptions,
     MigrateOptions,
+    SaveAndReturnOptions,
     SaveOptions,
+    SavedState,
     State,
 } from './logbook.js';

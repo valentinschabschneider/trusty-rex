@@ -7,6 +7,8 @@ engine = create_engine(
     isolation_level="AUTOCOMMIT",
     # Otherwise database errors put the stored data into the logs
     hide_parameters=True,
+    # Otherwise requests fail after the database was restarted
+    pool_pre_ping=True,
     **settings.SQLALCHEMY_DATABASE_ARGS,
 )
 

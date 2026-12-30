@@ -19,6 +19,10 @@ cars.send('42', car);
 
 The [package](packages/typescript/README.md) also reads the history, compares states and migrates them. It is built on a [generated client](https://www.npmjs.com/package/@valentin.schabschneider/trusty-rex-typescript-fetch-client), which can be used on its own.
 
+## Seeing what a save changed
+
+Add `include_diff=true` when saving a state, and the response has a `diff_to_previous` like in the history. It is `null` if nothing changed or it is the first state. Together with `prevent_no_changes=true`, unchanged data is still rejected.
+
 ## Reading a long history
 
 `GET /v1/logbook/{logbook_key}/record/{record_key}/state` returns every state of a record and compares each with the previous one, which gets slow with hundreds of states. Add `limit=50` to get only the newest 50, still oldest first. Pass the `id` of the first one as `before` to get the 50 before it, until the result is empty.
